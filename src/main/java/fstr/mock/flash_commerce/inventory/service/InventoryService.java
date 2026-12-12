@@ -96,11 +96,34 @@ public class InventoryService {
             UUID productId,
             long quantity
     ) {
-        Inventory inventory = findInventoryForUpdate(productId);
+        if (quantity <= 0) {
+            throw new BusinessException(
+                    ErrorCode.INVALID_STOCK_QUANTITY
+            );
+        }
 
-        inventory.reserve(quantity, clock.instant());
+        boolean success = repository.reserveStock(
+                productId,
+                quantity,
+                clock.instant()
+        );
 
-        return save(inventory);
+        if (!success) {
+
+            if (!repository.existsByProductId(productId)) {
+                throw new BusinessException(
+                        ErrorCode.INVENTORY_NOT_FOUND
+                );
+            }
+
+            throw new BusinessException(
+                    ErrorCode.INSUFFICIENT_STOCK
+            );
+        }
+
+        return InventoryResponse.from(
+                findInventory(productId)
+        );
     }
 
     @Transactional

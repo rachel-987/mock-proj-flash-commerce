@@ -237,10 +237,21 @@ class InventoryServiceTest {
     @Test
     void shouldReserveStock() {
 
-        mockTransaction();
+        Inventory updatedInventory = Inventory.restore(
+                inventory.getId(),
+                productId,
+                100,
+                30,
+                NOW.minusSeconds(60),
+                NOW,
+                1L
+        );
 
-        mockFindInventoryForUpdate();
-        mockSaveInventory();
+        when(repository.reserveStock(productId, 30, NOW))
+                .thenReturn(true);
+
+        when(repository.findByProductId(productId))
+                .thenReturn(Optional.of(updatedInventory));
 
         InventoryResponse response =
                 inventoryService.reserve(productId, 30);
@@ -249,15 +260,22 @@ class InventoryServiceTest {
         assertEquals(30, response.reservedStock());
         assertEquals(70, response.availableStock());
 
-        verify(repository).save(inventory);
+        verify(repository).reserveStock(productId, 30, NOW);
+
+        verify(repository).findByProductId(productId);
+
+        verify(repository, never())
+                .save(any(Inventory.class));
     }
 
     @Test
     void shouldRejectInsufficientStock() {
 
-        mockTransaction();
+        when(repository.reserveStock(productId, 101, NOW))
+                .thenReturn(false);
 
-        mockFindInventoryForUpdate();
+        when(repository.existsByProductId(productId))
+                .thenReturn(true);
 
         BusinessException exception = assertThrows(
                 BusinessException.class,
@@ -312,7 +330,7 @@ class InventoryServiceTest {
     @Test
     void shouldRejectConfirmWithoutReservedStock() {
 
-        mockFindInventory();
+        mockFindInventoryForUpdate();
 
         BusinessException exception = assertThrows(
                 BusinessException.class,
@@ -328,62 +346,98 @@ class InventoryServiceTest {
                 .save(any(Inventory.class));
     }
 
+//    @Test
+//    void shouldRetryWhenOptimisticLockConflictOccurs() {
+//
+//        mockTransaction();
+//
+//        Inventory firstRead = Inventory.restore(
+//                inventory.getId(),
+//                productId,
+//                100,
+//                0,
+//                NOW.minusSeconds(60),
+//                NOW.minusSeconds(60),
+//                0L
+//        );
+//
+//        Inventory secondRead = Inventory.restore(
+//                inventory.getId(),
+//                productId,
+//                100,
+//                1,
+//                NOW.minusSeconds(60),
+//                NOW.minusSeconds(30),
+//                1L
+//        );
+//
+//        when(repository.findByProductId(productId))
+//                .thenReturn(Optional.of(firstRead))
+//                .thenReturn(Optional.of(secondRead));
+//
+//        when(repository.save(any(Inventory.class)))
+//                .thenThrow(new OptimisticLockingFailureException(
+//                        "Version conflict"
+//                ))
+//                .thenAnswer(invocation ->
+//                        invocation.getArgument(0)
+//                );
+//
+//        InventoryResponse response =
+//                inventoryService.reserve(productId, 1);
+//
+//        assertEquals(2, response.reservedStock());
+//        assertEquals(98, response.availableStock());
+//
+//        verify(repository, times(2))
+//                .findByProductId(productId);
+//
+//        verify(repository, times(2))
+//                .save(any(Inventory.class));
+//
+//        verify(transactionManager, times(2))
+//                .getTransaction(any(TransactionDefinition.class));
+//
+//        verify(transactionManager, times(1))
+//                .rollback(any(TransactionStatus.class));
+//
+//        verify(transactionManager, times(1))
+//                .commit(any(TransactionStatus.class));
+//    }
+
     @Test
-    void shouldRetryWhenOptimisticLockConflictOccurs() {
+    void shouldRejectReserveWhenInventoryNotFound() {
 
-        mockTransaction();
+        when(repository.reserveStock(productId, 1, NOW))
+                .thenReturn(false);
 
-        Inventory firstRead = Inventory.restore(
-                inventory.getId(),
-                productId,
-                100,
-                0,
-                NOW.minusSeconds(60),
-                NOW.minusSeconds(60),
-                0L
+        when(repository.existsByProductId(productId))
+                .thenReturn(false);
+
+        BusinessException exception = assertThrows(
+                BusinessException.class,
+                () -> inventoryService.reserve(productId, 1)
         );
 
-        Inventory secondRead = Inventory.restore(
-                inventory.getId(),
-                productId,
-                100,
-                1,
-                NOW.minusSeconds(60),
-                NOW.minusSeconds(30),
-                1L
+        assertEquals(
+                ErrorCode.INVENTORY_NOT_FOUND,
+                exception.getErrorCode()
+        );
+    }
+
+    @Test
+    void shouldRejectReserveWithNegativeQuantity() {
+
+        BusinessException exception = assertThrows(
+                BusinessException.class,
+                () -> inventoryService.reserve(productId, -10)
         );
 
-        when(repository.findByProductId(productId))
-                .thenReturn(Optional.of(firstRead))
-                .thenReturn(Optional.of(secondRead));
+        assertEquals(
+                ErrorCode.INVALID_STOCK_QUANTITY,
+                exception.getErrorCode()
+        );
 
-        when(repository.save(any(Inventory.class)))
-                .thenThrow(new OptimisticLockingFailureException(
-                        "Version conflict"
-                ))
-                .thenAnswer(invocation ->
-                        invocation.getArgument(0)
-                );
-
-        InventoryResponse response =
-                inventoryService.reserve(productId, 1);
-
-        assertEquals(2, response.reservedStock());
-        assertEquals(98, response.availableStock());
-
-        verify(repository, times(2))
-                .findByProductId(productId);
-
-        verify(repository, times(2))
-                .save(any(Inventory.class));
-
-        verify(transactionManager, times(2))
-                .getTransaction(any(TransactionDefinition.class));
-
-        verify(transactionManager, times(1))
-                .rollback(any(TransactionStatus.class));
-
-        verify(transactionManager, times(1))
-                .commit(any(TransactionStatus.class));
+        verifyNoInteractions(repository);
     }
 }

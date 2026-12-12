@@ -10,6 +10,7 @@ import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Repository;
 
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -94,5 +95,20 @@ public class InventoryPersistenceAdapter
         return jpaRepository
                 .findByProductIdForUpdate(productId)
                 .map(InventoryJpaEntity::toDomain);
+    }
+
+    @Override
+    public boolean reserveStock(
+            UUID productId,
+            long quantity,
+            Instant now
+    ) {
+        int affectedRows = jpaRepository.reserveStock(
+                productId,
+                quantity,
+                now
+        );
+
+        return affectedRows == 1;
     }
 }
