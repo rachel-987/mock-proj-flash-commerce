@@ -1,0 +1,32 @@
+spring:
+  application:
+    name: flash-commerce
+
+  datasource:
+    url: jdbc:postgresql://127.0.0.1:5433/flashcommerce
+    username: app
+    password: 'app123'
+    driver-class-name: org.postgresql.Driver
+
+  jpa:
+    open-in-view: false
+    show-sql: true
+    hibernate:
+      ddl-auto: update
+    properties:
+      hibernate:
+        format_sql: true
+
+server:
+  port: 8080
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+    path: /swagger-ui.html
+
+logging:
+  level:
+    com.zaxxer.hikari: DEBUG

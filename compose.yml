@@ -1,0 +1,24 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: flashcommerce-postgres
+
+    environment:
+      POSTGRES_DB: flashcommerce
+      POSTGRES_USER: root
+      POSTGRES_PASSWORD: 'abc@0123'
+
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U flashcommerce -d flashcommerce
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres_data:
