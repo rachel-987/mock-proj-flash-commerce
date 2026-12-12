@@ -27,26 +27,15 @@ public class InventoryService {
     private final InventoryRepository repository;
     private final ProductService productService;
     private final Clock clock;
-    private static final int MAX_ATTEMPTS = 20;
-
-    private final TransactionTemplate transactionTemplate;
 
     public InventoryService(
             InventoryRepository repository,
             ProductService productService,
-            Clock clock,
-            PlatformTransactionManager transactionManager
+            Clock clock
     ) {
         this.repository = repository;
         this.productService = productService;
         this.clock = clock;
-
-        this.transactionTemplate =
-                new TransactionTemplate(transactionManager);
-
-        this.transactionTemplate.setPropagationBehavior(
-                TransactionDefinition.PROPAGATION_REQUIRES_NEW
-        );
     }
 
     @Transactional
@@ -95,55 +84,23 @@ public class InventoryService {
             UUID productId,
             long quantity
     ) {
-        Inventory inventory = findInventory(productId);
+        Inventory inventory = findInventoryForUpdate(productId);
 
         inventory.restock(quantity, clock.instant());
 
         return save(inventory);
     }
 
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @Transactional
     public InventoryResponse reserve(
             UUID productId,
             long quantity
     ) {
+        Inventory inventory = findInventoryForUpdate(productId);
 
-        for (int attempt = 1;
-             attempt <= MAX_ATTEMPTS;
-             attempt++) {
+        inventory.reserve(quantity, clock.instant());
 
-            try {
-
-                return transactionTemplate.execute(status -> {
-
-                    Inventory inventory =
-                            findInventory(productId);
-
-                    inventory.reserve(
-                            quantity,
-                            clock.instant()
-                    );
-
-                    return save(inventory);
-                });
-
-            } catch (OptimisticLockingFailureException ex) {
-
-                if (attempt == MAX_ATTEMPTS) {
-
-                    throw new BusinessException(
-                            ErrorCode.INVENTORY_CONFLICT,
-                            "Inventory is busy. Please try again."
-                    );
-                }
-
-                backoff(attempt);
-            }
-        }
-
-        throw new IllegalStateException(
-                "Unexpected retry termination"
-        );
+        return save(inventory);
     }
 
     @Transactional
@@ -151,7 +108,7 @@ public class InventoryService {
             UUID productId,
             long quantity
     ) {
-        Inventory inventory = findInventory(productId);
+        Inventory inventory = findInventoryForUpdate(productId);
 
         inventory.release(quantity, clock.instant());
 
@@ -163,7 +120,7 @@ public class InventoryService {
             UUID productId,
             long quantity
     ) {
-        Inventory inventory = findInventory(productId);
+        Inventory inventory = findInventoryForUpdate(productId);
 
         inventory.confirm(quantity, clock.instant());
 
@@ -185,28 +142,12 @@ public class InventoryService {
         return InventoryResponse.from(saved);
     }
 
-    private void backoff(int attempt) {
+    private Inventory findInventoryForUpdate(UUID productId) {
 
-        long maxDelay = Math.min(
-                50L,
-                attempt * 5L
-        );
-
-        long delay = ThreadLocalRandom.current()
-                .nextLong(1, maxDelay + 1);
-
-        try {
-
-            Thread.sleep(delay);
-
-        } catch (InterruptedException ex) {
-
-            Thread.currentThread().interrupt();
-
-            throw new IllegalStateException(
-                    "Inventory retry interrupted",
-                    ex
-            );
-        }
+        return repository.findByProductIdForUpdate(productId)
+                .orElseThrow(() -> new BusinessException(
+                        ErrorCode.INVENTORY_NOT_FOUND
+                ));
     }
+
 }

@@ -60,8 +60,7 @@ class InventoryServiceTest {
         inventoryService = new InventoryService(
                 repository,
                 productService,
-                clock,
-                transactionManager
+                clock
         );
 
         productId = UUID.randomUUID();
@@ -76,6 +75,12 @@ class InventoryServiceTest {
     private void mockFindInventory() {
 
         when(repository.findByProductId(productId))
+                .thenReturn(Optional.of(inventory));
+    }
+
+    private void mockFindInventoryForUpdate() {
+
+        when(repository.findByProductIdForUpdate(productId))
                 .thenReturn(Optional.of(inventory));
     }
 
@@ -216,7 +221,7 @@ class InventoryServiceTest {
     @Test
     void shouldRestockInventory() {
 
-        mockFindInventory();
+        mockFindInventoryForUpdate();
         mockSaveInventory();
 
         InventoryResponse response =
@@ -234,7 +239,7 @@ class InventoryServiceTest {
 
         mockTransaction();
 
-        mockFindInventory();
+        mockFindInventoryForUpdate();
         mockSaveInventory();
 
         InventoryResponse response =
@@ -252,7 +257,7 @@ class InventoryServiceTest {
 
         mockTransaction();
 
-        mockFindInventory();
+        mockFindInventoryForUpdate();
 
         BusinessException exception = assertThrows(
                 BusinessException.class,
@@ -273,7 +278,7 @@ class InventoryServiceTest {
 
         inventory.reserve(30, NOW.minusSeconds(30));
 
-        mockFindInventory();
+        mockFindInventoryForUpdate();
         mockSaveInventory();
 
         InventoryResponse response =
@@ -291,7 +296,7 @@ class InventoryServiceTest {
 
         inventory.reserve(30, NOW.minusSeconds(30));
 
-        mockFindInventory();
+        mockFindInventoryForUpdate();
         mockSaveInventory();
 
         InventoryResponse response =

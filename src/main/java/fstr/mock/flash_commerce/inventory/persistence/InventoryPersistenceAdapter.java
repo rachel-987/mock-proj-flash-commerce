@@ -86,4 +86,13 @@ public class InventoryPersistenceAdapter
 
         return false;
     }
+
+    @Override
+    public Optional<Inventory> findByProductIdForUpdate(
+            UUID productId
+    ) {
+        return jpaRepository
+                .findByProductIdForUpdate(productId)
+                .map(InventoryJpaEntity::toDomain);
+    }
 }

@@ -13,5 +13,7 @@ public interface InventoryRepository {
 
     Optional<Inventory> findByProductId(UUID productId);
 
+    Optional<Inventory> findByProductIdForUpdate(UUID productId);
+
     Inventory save(Inventory inventory);
 }
