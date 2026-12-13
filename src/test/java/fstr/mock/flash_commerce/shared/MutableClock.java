@@ -12,30 +12,17 @@ public class MutableClock extends Clock {
 
     private final ZoneId zone;
 
-    public MutableClock(
-            Instant instant,
-            ZoneId zone
-    ) {
-        this(
-                new AtomicReference<>(
-                        Objects.requireNonNull(instant)
-                ),
-                zone
-        );
+    public MutableClock(Instant instant, ZoneId zone) {
+        this(new AtomicReference<>(Objects.requireNonNull(instant)), zone);
     }
 
-    private MutableClock(
-            AtomicReference<Instant> currentTime,
-            ZoneId zone
-    ) {
+    private MutableClock(AtomicReference<Instant> currentTime, ZoneId zone) {
         this.currentTime = currentTime;
         this.zone = Objects.requireNonNull(zone);
     }
 
     public void setInstant(Instant instant) {
-        currentTime.set(
-                Objects.requireNonNull(instant)
-        );
+        currentTime.set(Objects.requireNonNull(instant));
     }
 
     @Override
@@ -50,9 +37,6 @@ public class MutableClock extends Clock {
 
     @Override
     public Clock withZone(ZoneId zone) {
-        return new MutableClock(
-                currentTime,
-                zone
-        );
+        return new MutableClock(currentTime, zone);
     }
 }

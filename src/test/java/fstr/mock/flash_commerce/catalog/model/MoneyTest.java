@@ -15,14 +15,9 @@ class MoneyTest {
     @Test
     void shouldCreateValidMoney() {
 
-        Money money = Money.of(
-                new BigDecimal("20000000")
-        );
+        Money money = Money.of(new BigDecimal("20000000"));
 
-        assertEquals(
-                new BigDecimal("20000000"),
-                money.amount()
-        );
+        assertEquals(new BigDecimal("20000000"), money.amount());
 
         assertTrue(money.isPositive());
     }
@@ -32,10 +27,7 @@ class MoneyTest {
 
         Money money = Money.of(BigDecimal.ZERO);
 
-        assertEquals(
-                BigDecimal.ZERO,
-                money.amount()
-        );
+        assertEquals(BigDecimal.ZERO, money.amount());
 
         assertFalse(money.isPositive());
     }
@@ -43,45 +35,29 @@ class MoneyTest {
     @Test
     void shouldRejectNegativeAmount() {
 
-        BusinessException exception = assertThrows(
-                BusinessException.class,
-                () -> Money.of(new BigDecimal("-100"))
-        );
+        BusinessException exception = assertThrows(BusinessException.class, () -> Money.of(new BigDecimal("-100")));
 
-        assertEquals(
-                ErrorCode.INVALID_MONEY,
-                exception.getErrorCode()
-        );
+        assertEquals(ErrorCode.INVALID_MONEY, exception.getErrorCode());
     }
 
     @Test
     void shouldRejectNullAmount() {
 
-        assertThrows(
-                BusinessException.class,
-                () -> Money.of(null)
-        );
+        assertThrows(BusinessException.class, () -> Money.of(null));
     }
 
     @Test
     void shouldRejectFractionalVnd() {
 
-        assertThrows(
-                BusinessException.class,
-                () -> Money.of(new BigDecimal("100.50"))
-        );
+        assertThrows(BusinessException.class, () -> Money.of(new BigDecimal("100.50")));
     }
 
     @Test
     void shouldNormalizeDecimalScale() {
 
-        Money first = Money.of(
-                new BigDecimal("100.00")
-        );
+        Money first = Money.of(new BigDecimal("100.00"));
 
-        Money second = Money.of(
-                new BigDecimal("100")
-        );
+        Money second = Money.of(new BigDecimal("100"));
 
         assertEquals(first, second);
     }
@@ -89,11 +65,6 @@ class MoneyTest {
     @Test
     void shouldRejectAmountExceedingDatabasePrecision() {
 
-        assertThrows(
-                BusinessException.class,
-                () -> Money.of(
-                        new BigDecimal("10000000000000000000")
-                )
-        );
+        assertThrows(BusinessException.class, () -> Money.of(new BigDecimal("10000000000000000000")));
     }
 }

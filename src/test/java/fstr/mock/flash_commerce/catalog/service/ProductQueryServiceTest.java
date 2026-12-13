@@ -45,9 +45,7 @@ class ProductQueryServiceTest {
 
         productId = UUID.randomUUID();
 
-        Instant now = Instant.parse(
-                "2026-12-20T04:00:00Z"
-        );
+        Instant now = Instant.parse("2026-12-20T04:00:00Z");
 
         product = new ProductResponse(
                 productId,
@@ -68,11 +66,9 @@ class ProductQueryServiceTest {
     @Test
     void shouldReturnCachedProductWithoutQueryingDatabase() {
 
-        when(productCache.get(productId))
-                .thenReturn(Optional.of(product));
+        when(productCache.get(productId)).thenReturn(Optional.of(product));
 
-        ProductResponse response =
-                queryService.getById(productId);
+        ProductResponse response = queryService.getById(productId);
 
         assertEquals(product, response);
 
@@ -80,8 +76,7 @@ class ProductQueryServiceTest {
 
         verifyNoInteractions(productService);
 
-        verify(productCache, never())
-                .put(any(ProductResponse.class));
+        verify(productCache, never()).put(any(ProductResponse.class));
     }
 
     // ========================================
@@ -91,14 +86,11 @@ class ProductQueryServiceTest {
     @Test
     void shouldLoadProductFromDatabaseWhenCacheMiss() {
 
-        when(productCache.get(productId))
-                .thenReturn(Optional.empty());
+        when(productCache.get(productId)).thenReturn(Optional.empty());
 
-        when(productService.getById(productId))
-                .thenReturn(product);
+        when(productService.getById(productId)).thenReturn(product);
 
-        ProductResponse response =
-                queryService.getById(productId);
+        ProductResponse response = queryService.getById(productId);
 
         assertEquals(product, response);
 
@@ -114,27 +106,19 @@ class ProductQueryServiceTest {
     @Test
     void shouldCheckCacheBeforeDatabaseAndPopulateCache() {
 
-        when(productCache.get(productId))
-                .thenReturn(Optional.empty());
+        when(productCache.get(productId)).thenReturn(Optional.empty());
 
-        when(productService.getById(productId))
-                .thenReturn(product);
+        when(productService.getById(productId)).thenReturn(product);
 
         queryService.getById(productId);
 
-        InOrder inOrder = inOrder(
-                productCache,
-                productService
-        );
+        InOrder inOrder = inOrder(productCache, productService);
 
-        inOrder.verify(productCache)
-                .get(productId);
+        inOrder.verify(productCache).get(productId);
 
-        inOrder.verify(productService)
-                .getById(productId);
+        inOrder.verify(productService).getById(productId);
 
-        inOrder.verify(productCache)
-                .put(product);
+        inOrder.verify(productCache).put(product);
     }
 
     // ========================================
@@ -144,28 +128,15 @@ class ProductQueryServiceTest {
     @Test
     void shouldNotPopulateCacheWhenProductNotFound() {
 
-        when(productCache.get(productId))
-                .thenReturn(Optional.empty());
+        when(productCache.get(productId)).thenReturn(Optional.empty());
 
-        when(productService.getById(productId))
-                .thenThrow(
-                        new BusinessException(
-                                ErrorCode.PRODUCT_NOT_FOUND
-                        )
-                );
+        when(productService.getById(productId)).thenThrow(new BusinessException(ErrorCode.PRODUCT_NOT_FOUND));
 
-        BusinessException ex = assertThrows(
-                BusinessException.class,
-                () -> queryService.getById(productId)
-        );
+        BusinessException ex = assertThrows(BusinessException.class, () -> queryService.getById(productId));
 
-        assertEquals(
-                ErrorCode.PRODUCT_NOT_FOUND,
-                ex.getErrorCode()
-        );
+        assertEquals(ErrorCode.PRODUCT_NOT_FOUND, ex.getErrorCode());
 
-        verify(productCache, never())
-                .put(any(ProductResponse.class));
+        verify(productCache, never()).put(any(ProductResponse.class));
     }
 
     // ========================================
@@ -175,23 +146,19 @@ class ProductQueryServiceTest {
     @Test
     void shouldNotQueryDatabaseForRepeatedCacheHits() {
 
-        when(productCache.get(productId))
-                .thenReturn(Optional.of(product));
+        when(productCache.get(productId)).thenReturn(Optional.of(product));
 
         for (int i = 0; i < 100; i++) {
 
-            ProductResponse response =
-                    queryService.getById(productId);
+            ProductResponse response = queryService.getById(productId);
 
             assertEquals(product, response);
         }
 
-        verify(productCache, times(100))
-                .get(productId);
+        verify(productCache, times(100)).get(productId);
 
         verifyNoInteractions(productService);
 
-        verify(productCache, never())
-                .put(any(ProductResponse.class));
+        verify(productCache, never()).put(any(ProductResponse.class));
     }
 }

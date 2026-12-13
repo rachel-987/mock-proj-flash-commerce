@@ -28,62 +28,42 @@ public class InventoryService {
     private final ProductService productService;
     private final Clock clock;
 
-    public InventoryService(
-            InventoryRepository repository,
-            ProductService productService,
-            Clock clock
-    ) {
+    public InventoryService(InventoryRepository repository, ProductService productService, Clock clock) {
         this.repository = repository;
         this.productService = productService;
         this.clock = clock;
     }
 
     @Transactional
-    public InventoryResponse create(
-            CreateInventoryRequest request
-    ) {
+    public InventoryResponse create(CreateInventoryRequest request) {
         UUID productId = request.productId();
 
         // Check whether product exists
         productService.getById(productId);
 
         if (repository.existsByProductId(productId)) {
-            throw new BusinessException(
-                    ErrorCode.INVENTORY_ALREADY_EXISTS
-            );
+            throw new BusinessException(ErrorCode.INVENTORY_ALREADY_EXISTS);
         }
 
-        Inventory inventory = Inventory.create(
-                productId,
-                request.initialStock(),
-                clock.instant()
-        );
+        Inventory inventory = Inventory.create(productId, request.initialStock(), clock.instant());
 
         return save(inventory);
     }
 
     public InventoryResponse getById(UUID id) {
 
-        Inventory inventory = repository.findById(id)
-                .orElseThrow(() -> new BusinessException(
-                        ErrorCode.INVENTORY_NOT_FOUND
-                ));
+        Inventory inventory = repository.findById(id).orElseThrow(() -> new BusinessException(ErrorCode.INVENTORY_NOT_FOUND));
 
         return InventoryResponse.from(inventory);
     }
 
     public InventoryResponse getByProductId(UUID productId) {
 
-        return InventoryResponse.from(
-                findInventory(productId)
-        );
+        return InventoryResponse.from(findInventory(productId));
     }
 
     @Transactional
-    public InventoryResponse restock(
-            UUID productId,
-            long quantity
-    ) {
+    public InventoryResponse restock(UUID productId, long quantity) {
         Inventory inventory = findInventoryForUpdate(productId);
 
         inventory.restock(quantity, clock.instant());
@@ -92,45 +72,27 @@ public class InventoryService {
     }
 
     @Transactional
-    public InventoryResponse reserve(
-            UUID productId,
-            long quantity
-    ) {
+    public InventoryResponse reserve(UUID productId, long quantity) {
         if (quantity <= 0) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_STOCK_QUANTITY
-            );
+            throw new BusinessException(ErrorCode.INVALID_STOCK_QUANTITY);
         }
 
-        boolean success = repository.reserveStock(
-                productId,
-                quantity,
-                clock.instant()
-        );
+        boolean success = repository.reserveStock(productId, quantity, clock.instant());
 
         if (!success) {
 
             if (!repository.existsByProductId(productId)) {
-                throw new BusinessException(
-                        ErrorCode.INVENTORY_NOT_FOUND
-                );
+                throw new BusinessException(ErrorCode.INVENTORY_NOT_FOUND);
             }
 
-            throw new BusinessException(
-                    ErrorCode.INSUFFICIENT_STOCK
-            );
+            throw new BusinessException(ErrorCode.INSUFFICIENT_STOCK);
         }
 
-        return InventoryResponse.from(
-                findInventory(productId)
-        );
+        return InventoryResponse.from(findInventory(productId));
     }
 
     @Transactional
-    public InventoryResponse release(
-            UUID productId,
-            long quantity
-    ) {
+    public InventoryResponse release(UUID productId, long quantity) {
         Inventory inventory = findInventoryForUpdate(productId);
 
         inventory.release(quantity, clock.instant());
@@ -139,10 +101,7 @@ public class InventoryService {
     }
 
     @Transactional
-    public InventoryResponse confirm(
-            UUID productId,
-            long quantity
-    ) {
+    public InventoryResponse confirm(UUID productId, long quantity) {
         Inventory inventory = findInventoryForUpdate(productId);
 
         inventory.confirm(quantity, clock.instant());
@@ -152,10 +111,7 @@ public class InventoryService {
 
     private Inventory findInventory(UUID productId) {
 
-        return repository.findByProductId(productId)
-                .orElseThrow(() -> new BusinessException(
-                        ErrorCode.INVENTORY_NOT_FOUND
-                ));
+        return repository.findByProductId(productId).orElseThrow(() -> new BusinessException(ErrorCode.INVENTORY_NOT_FOUND));
     }
 
     private InventoryResponse save(Inventory inventory) {
@@ -167,10 +123,7 @@ public class InventoryService {
 
     private Inventory findInventoryForUpdate(UUID productId) {
 
-        return repository.findByProductIdForUpdate(productId)
-                .orElseThrow(() -> new BusinessException(
-                        ErrorCode.INVENTORY_NOT_FOUND
-                ));
+        return repository.findByProductIdForUpdate(productId).orElseThrow(() -> new BusinessException(ErrorCode.INVENTORY_NOT_FOUND));
     }
 
 }

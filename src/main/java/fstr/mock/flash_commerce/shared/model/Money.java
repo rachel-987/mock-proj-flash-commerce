@@ -10,28 +10,17 @@ public record Money(BigDecimal amount) {
 
     public Money {
         if (amount == null || amount.signum() < 0) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_MONEY
-            );
+            throw new BusinessException(ErrorCode.INVALID_MONEY);
         }
 
         try {
-            amount = amount.setScale(
-                    0,
-                    RoundingMode.UNNECESSARY
-            );
+            amount = amount.setScale(0, RoundingMode.UNNECESSARY);
         } catch (ArithmeticException ex) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_MONEY,
-                    "VND must not contain fractional amounts"
-            );
+            throw new BusinessException(ErrorCode.INVALID_MONEY, "VND must not contain fractional amounts");
         }
 
         if (amount.precision() > 19) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_MONEY,
-                    "Amount exceeds maximum supported value"
-            );
+            throw new BusinessException(ErrorCode.INVALID_MONEY, "Amount exceeds maximum supported value");
         }
     }
 

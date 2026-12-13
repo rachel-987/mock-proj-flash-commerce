@@ -14,10 +14,7 @@ public class ProductQueryService {
 
     private final ProductCache productCache;
 
-    public ProductQueryService(
-            ProductService productService,
-            ProductCache productCache
-    ) {
+    public ProductQueryService(ProductService productService, ProductCache productCache) {
 
         this.productService = productService;
         this.productCache = productCache;
@@ -25,15 +22,13 @@ public class ProductQueryService {
 
     public ProductResponse getById(UUID id) {
 
-        return productCache.get(id)
-                .orElseGet(() -> {
+        return productCache.get(id).orElseGet(() -> {
 
-                    ProductResponse product =
-                            productService.getById(id);
+            ProductResponse product = productService.getById(id);
 
-                    productCache.put(product);
+            productCache.put(product);
 
-                    return product;
-                });
+            return product;
+        });
     }
 }

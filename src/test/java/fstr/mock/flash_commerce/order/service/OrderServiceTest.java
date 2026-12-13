@@ -47,26 +47,19 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class OrderServiceTest {
 
-    private static final Instant NOW =
-            Instant.parse("2026-12-20T05:30:00Z");
+    private static final Instant NOW = Instant.parse("2026-12-20T05:30:00Z");
 
-    private static final Instant START =
-            NOW.minusSeconds(1800);
+    private static final Instant START = NOW.minusSeconds(1800);
 
-    private static final Instant END =
-            NOW.plusSeconds(1800);
+    private static final Instant END = NOW.plusSeconds(1800);
 
-    private static final Duration PAYMENT_TIMEOUT =
-            Duration.ofMinutes(15);
+    private static final Duration PAYMENT_TIMEOUT = Duration.ofMinutes(15);
 
-    private static final BigDecimal ORIGINAL_PRICE =
-            new BigDecimal("18000000");
+    private static final BigDecimal ORIGINAL_PRICE = new BigDecimal("18000000");
 
-    private static final BigDecimal SALE_PRICE =
-            new BigDecimal("12000000");
+    private static final BigDecimal SALE_PRICE = new BigDecimal("12000000");
 
-    private static final String IDEMPOTENCY_KEY =
-            "REQ-ORDER-001";
+    private static final String IDEMPOTENCY_KEY = "REQ-ORDER-001";
 
     @Mock
     private OrderRepository repository;
@@ -97,36 +90,13 @@ class OrderServiceTest {
         flashSaleId = UUID.randomUUID();
         productId = UUID.randomUUID();
 
-        Clock clock = Clock.fixed(
-                NOW,
-                ZoneOffset.UTC
-        );
+        Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
 
-        service = new OrderService(
-                repository,
-                flashSaleService,
-                inventoryService,
-                clock,
-                transactionManager,
-                PAYMENT_TIMEOUT
-        );
+        service = new OrderService(repository, flashSaleService, inventoryService, clock, transactionManager, PAYMENT_TIMEOUT);
 
-        request = new CreateOrderRequest(
-                customerId,
-                flashSaleId,
-                1
-        );
+        request = new CreateOrderRequest(customerId, flashSaleId, 1);
 
-        existingOrder = Order.create(
-                customerId,
-                flashSaleId,
-                productId,
-                IDEMPOTENCY_KEY,
-                1,
-                Money.of(SALE_PRICE),
-                PAYMENT_TIMEOUT,
-                NOW
-        );
+        existingOrder = Order.create(customerId, flashSaleId, productId, IDEMPOTENCY_KEY, 1, Money.of(SALE_PRICE), PAYMENT_TIMEOUT, NOW);
     }
 
     // ================================
@@ -146,10 +116,7 @@ class OrderServiceTest {
 
         mockSaveOrder();
 
-        OrderResponse response = service.create(
-                request,
-                IDEMPOTENCY_KEY
-        );
+        OrderResponse response = service.create(request, IDEMPOTENCY_KEY);
 
         assertNotNull(response.id());
 
@@ -162,75 +129,43 @@ class OrderServiceTest {
         assertEquals(SALE_PRICE, response.unitPrice());
         assertEquals(SALE_PRICE, response.totalAmount());
 
-        assertEquals(
-                Order.Status.PENDING_PAYMENT,
-                response.status()
-        );
+        assertEquals(Order.Status.PENDING_PAYMENT, response.status());
 
-        assertEquals(
-                NOW.plus(PAYMENT_TIMEOUT),
-                response.expiresAt()
-        );
+        assertEquals(NOW.plus(PAYMENT_TIMEOUT), response.expiresAt());
 
         assertTrue(response.canPay());
         assertFalse(response.expired());
         assertNull(response.paidAt());
 
-        verify(repository, times(2))
-                .findByCustomerIdAndIdempotencyKey(
-                        customerId,
-                        IDEMPOTENCY_KEY
-                );
+        verify(repository, times(2)).findByCustomerIdAndIdempotencyKey(customerId, IDEMPOTENCY_KEY);
 
-        verify(flashSaleService)
-                .getByIdForUpdate(flashSaleId);
+        verify(flashSaleService).getByIdForUpdate(flashSaleId);
 
-        verify(repository)
-                .sumPurchasedQuantity(
-                        customerId,
-                        flashSaleId
-                );
+        verify(repository).sumPurchasedQuantity(customerId, flashSaleId);
 
-        verify(flashSaleService)
-                .reserve(flashSaleId, 1);
+        verify(flashSaleService).reserve(flashSaleId, 1);
 
-        verify(inventoryService)
-                .reserve(productId, 1);
+        verify(inventoryService).reserve(productId, 1);
 
-        verify(repository)
-                .save(any(Order.class));
+        verify(repository).save(any(Order.class));
 
-        verify(transactionManager)
-                .commit(any(TransactionStatus.class));
+        verify(transactionManager).commit(any(TransactionStatus.class));
 
-        verify(transactionManager, never())
-                .rollback(any(TransactionStatus.class));
+        verify(transactionManager, never()).rollback(any(TransactionStatus.class));
 
         // Kiểm tra đúng thứ tự xử lý nghiệp vụ
 
-        InOrder inOrder = inOrder(
-                flashSaleService,
-                inventoryService,
-                repository
-        );
+        InOrder inOrder = inOrder(flashSaleService, inventoryService, repository);
 
-        inOrder.verify(flashSaleService)
-                .getByIdForUpdate(flashSaleId);
+        inOrder.verify(flashSaleService).getByIdForUpdate(flashSaleId);
 
-        inOrder.verify(repository)
-                .sumPurchasedQuantity(
-                        customerId,
-                        flashSaleId
-                );
+        inOrder.verify(repository).sumPurchasedQuantity(customerId, flashSaleId);
 
-        inOrder.verify(flashSaleService)
-                .reserve(flashSaleId, 1);
+        inOrder.verify(flashSaleService).reserve(flashSaleId, 1);
 
-        inOrder.verify(inventoryService)
-                .reserve(productId, 1);
+        inOrder.verify(inventoryService).reserve(productId, 1);
 
-        inOrder.verify(repository)
-                .save(any(Order.class));
+        inOrder.verify(repository).save(any(Order.class));
     }
 
     // ================================
@@ -244,29 +179,15 @@ class OrderServiceTest {
 
         mockNoExistingOrder();
 
-        when(flashSaleService.getByIdForUpdate(
-                flashSaleId
-        )).thenThrow(new BusinessException(
-                ErrorCode.FLASH_SALE_NOT_FOUND
-        ));
+        when(flashSaleService.getByIdForUpdate(flashSaleId)).thenThrow(new BusinessException(ErrorCode.FLASH_SALE_NOT_FOUND));
 
-        BusinessException ex = assertThrows(
-                BusinessException.class,
-                () -> service.create(
-                        request,
-                        IDEMPOTENCY_KEY
-                )
-        );
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.create(request, IDEMPOTENCY_KEY));
 
-        assertEquals(
-                ErrorCode.FLASH_SALE_NOT_FOUND,
-                ex.getErrorCode()
-        );
+        assertEquals(ErrorCode.FLASH_SALE_NOT_FOUND, ex.getErrorCode());
 
         verifyNoInteractions(inventoryService);
 
-        verify(repository, never())
-                .save(any(Order.class));
+        verify(repository, never()).save(any(Order.class));
 
         verifyRollback();
     }
@@ -278,32 +199,17 @@ class OrderServiceTest {
 
         mockNoExistingOrder();
 
-        when(flashSaleService.getByIdForUpdate(
-                flashSaleId
-        )).thenReturn(
-                createFlashSaleResponse(false, 1)
-        );
+        when(flashSaleService.getByIdForUpdate(flashSaleId)).thenReturn(createFlashSaleResponse(false, 1));
 
-        BusinessException ex = assertThrows(
-                BusinessException.class,
-                () -> service.create(
-                        request,
-                        IDEMPOTENCY_KEY
-                )
-        );
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.create(request, IDEMPOTENCY_KEY));
 
-        assertEquals(
-                ErrorCode.FLASH_SALE_NOT_ACTIVE,
-                ex.getErrorCode()
-        );
+        assertEquals(ErrorCode.FLASH_SALE_NOT_ACTIVE, ex.getErrorCode());
 
-        verify(flashSaleService, never())
-                .reserve(any(UUID.class), anyLong());
+        verify(flashSaleService, never()).reserve(any(UUID.class), anyLong());
 
         verifyNoInteractions(inventoryService);
 
-        verify(repository, never())
-                .save(any(Order.class));
+        verify(repository, never()).save(any(Order.class));
 
         verifyRollback();
     }
@@ -323,26 +229,15 @@ class OrderServiceTest {
 
         mockPurchasedQuantity(1);
 
-        BusinessException ex = assertThrows(
-                BusinessException.class,
-                () -> service.create(
-                        request,
-                        IDEMPOTENCY_KEY
-                )
-        );
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.create(request, IDEMPOTENCY_KEY));
 
-        assertEquals(
-                ErrorCode.FLASH_SALE_LIMIT_EXCEEDED,
-                ex.getErrorCode()
-        );
+        assertEquals(ErrorCode.FLASH_SALE_LIMIT_EXCEEDED, ex.getErrorCode());
 
-        verify(flashSaleService, never())
-                .reserve(any(UUID.class), anyLong());
+        verify(flashSaleService, never()).reserve(any(UUID.class), anyLong());
 
         verifyNoInteractions(inventoryService);
 
-        verify(repository, never())
-                .save(any(Order.class));
+        verify(repository, never()).save(any(Order.class));
 
         verifyRollback();
     }
@@ -362,33 +257,17 @@ class OrderServiceTest {
 
         // Khách muốn mua thêm 2
 
-        CreateOrderRequest newRequest =
-                new CreateOrderRequest(
-                        customerId,
-                        flashSaleId,
-                        2
-                );
+        CreateOrderRequest newRequest = new CreateOrderRequest(customerId, flashSaleId, 2);
 
-        BusinessException ex = assertThrows(
-                BusinessException.class,
-                () -> service.create(
-                        newRequest,
-                        IDEMPOTENCY_KEY
-                )
-        );
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.create(newRequest, IDEMPOTENCY_KEY));
 
-        assertEquals(
-                ErrorCode.FLASH_SALE_LIMIT_EXCEEDED,
-                ex.getErrorCode()
-        );
+        assertEquals(ErrorCode.FLASH_SALE_LIMIT_EXCEEDED, ex.getErrorCode());
 
-        verify(flashSaleService, never())
-                .reserve(any(UUID.class), anyLong());
+        verify(flashSaleService, never()).reserve(any(UUID.class), anyLong());
 
         verifyNoInteractions(inventoryService);
 
-        verify(repository, never())
-                .save(any(Order.class));
+        verify(repository, never()).save(any(Order.class));
 
         verifyRollback();
     }
@@ -408,30 +287,15 @@ class OrderServiceTest {
 
         mockPurchasedQuantity(0);
 
-        when(flashSaleService.reserve(
-                flashSaleId,
-                1
-        )).thenThrow(new BusinessException(
-                ErrorCode.FLASH_SALE_INSUFFICIENT_QUANTITY
-        ));
+        when(flashSaleService.reserve(flashSaleId, 1)).thenThrow(new BusinessException(ErrorCode.FLASH_SALE_INSUFFICIENT_QUANTITY));
 
-        BusinessException ex = assertThrows(
-                BusinessException.class,
-                () -> service.create(
-                        request,
-                        IDEMPOTENCY_KEY
-                )
-        );
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.create(request, IDEMPOTENCY_KEY));
 
-        assertEquals(
-                ErrorCode.FLASH_SALE_INSUFFICIENT_QUANTITY,
-                ex.getErrorCode()
-        );
+        assertEquals(ErrorCode.FLASH_SALE_INSUFFICIENT_QUANTITY, ex.getErrorCode());
 
         verifyNoInteractions(inventoryService);
 
-        verify(repository, never())
-                .save(any(Order.class));
+        verify(repository, never()).save(any(Order.class));
 
         verifyRollback();
     }
@@ -447,34 +311,17 @@ class OrderServiceTest {
 
         mockPurchasedQuantity(0);
 
-        when(inventoryService.reserve(
-                productId,
-                1
-        )).thenThrow(new BusinessException(
-                ErrorCode.INSUFFICIENT_STOCK
-        ));
+        when(inventoryService.reserve(productId, 1)).thenThrow(new BusinessException(ErrorCode.INSUFFICIENT_STOCK));
 
-        BusinessException ex = assertThrows(
-                BusinessException.class,
-                () -> service.create(
-                        request,
-                        IDEMPOTENCY_KEY
-                )
-        );
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.create(request, IDEMPOTENCY_KEY));
 
-        assertEquals(
-                ErrorCode.INSUFFICIENT_STOCK,
-                ex.getErrorCode()
-        );
+        assertEquals(ErrorCode.INSUFFICIENT_STOCK, ex.getErrorCode());
 
-        verify(flashSaleService)
-                .reserve(flashSaleId, 1);
+        verify(flashSaleService).reserve(flashSaleId, 1);
 
-        verify(inventoryService)
-                .reserve(productId, 1);
+        verify(inventoryService).reserve(productId, 1);
 
-        verify(repository, never())
-                .save(any(Order.class));
+        verify(repository, never()).save(any(Order.class));
 
         verifyRollback();
     }
@@ -490,31 +337,19 @@ class OrderServiceTest {
 
         mockExistingOrder();
 
-        OrderResponse response = service.create(
-                request,
-                IDEMPOTENCY_KEY
-        );
+        OrderResponse response = service.create(request, IDEMPOTENCY_KEY);
 
-        assertEquals(
-                existingOrder.getId(),
-                response.id()
-        );
+        assertEquals(existingOrder.getId(), response.id());
 
-        verify(repository)
-                .findByCustomerIdAndIdempotencyKey(
-                        customerId,
-                        IDEMPOTENCY_KEY
-                );
+        verify(repository).findByCustomerIdAndIdempotencyKey(customerId, IDEMPOTENCY_KEY);
 
         verifyNoInteractions(flashSaleService);
 
         verifyNoInteractions(inventoryService);
 
-        verify(repository, never())
-                .save(any(Order.class));
+        verify(repository, never()).save(any(Order.class));
 
-        verify(transactionManager)
-                .commit(any(TransactionStatus.class));
+        verify(transactionManager).commit(any(TransactionStatus.class));
     }
 
     @Test
@@ -524,32 +359,17 @@ class OrderServiceTest {
 
         mockExistingOrder();
 
-        CreateOrderRequest differentRequest =
-                new CreateOrderRequest(
-                        customerId,
-                        flashSaleId,
-                        2
-                );
+        CreateOrderRequest differentRequest = new CreateOrderRequest(customerId, flashSaleId, 2);
 
-        BusinessException ex = assertThrows(
-                BusinessException.class,
-                () -> service.create(
-                        differentRequest,
-                        IDEMPOTENCY_KEY
-                )
-        );
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.create(differentRequest, IDEMPOTENCY_KEY));
 
-        assertEquals(
-                ErrorCode.ORDER_IDEMPOTENCY_CONFLICT,
-                ex.getErrorCode()
-        );
+        assertEquals(ErrorCode.ORDER_IDEMPOTENCY_CONFLICT, ex.getErrorCode());
 
         verifyNoInteractions(flashSaleService);
 
         verifyNoInteractions(inventoryService);
 
-        verify(repository, never())
-                .save(any(Order.class));
+        verify(repository, never()).save(any(Order.class));
 
         verifyRollback();
     }
@@ -561,32 +381,17 @@ class OrderServiceTest {
 
         mockExistingOrder();
 
-        CreateOrderRequest differentRequest =
-                new CreateOrderRequest(
-                        customerId,
-                        UUID.randomUUID(),
-                        1
-                );
+        CreateOrderRequest differentRequest = new CreateOrderRequest(customerId, UUID.randomUUID(), 1);
 
-        BusinessException ex = assertThrows(
-                BusinessException.class,
-                () -> service.create(
-                        differentRequest,
-                        IDEMPOTENCY_KEY
-                )
-        );
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.create(differentRequest, IDEMPOTENCY_KEY));
 
-        assertEquals(
-                ErrorCode.ORDER_IDEMPOTENCY_CONFLICT,
-                ex.getErrorCode()
-        );
+        assertEquals(ErrorCode.ORDER_IDEMPOTENCY_CONFLICT, ex.getErrorCode());
 
         verifyNoInteractions(flashSaleService);
 
         verifyNoInteractions(inventoryService);
 
-        verify(repository, never())
-                .save(any(Order.class));
+        verify(repository, never()).save(any(Order.class));
 
         verifyRollback();
     }
@@ -598,46 +403,23 @@ class OrderServiceTest {
 
         mockActiveFlashSale(1);
 
-        when(repository
-                .findByCustomerIdAndIdempotencyKey(
-                        customerId,
-                        IDEMPOTENCY_KEY
-                ))
-                .thenReturn(Optional.empty())
-                .thenReturn(Optional.of(existingOrder));
+        when(repository.findByCustomerIdAndIdempotencyKey(customerId, IDEMPOTENCY_KEY)).thenReturn(Optional.empty()).thenReturn(Optional.of(existingOrder));
 
-        OrderResponse response = service.create(
-                request,
-                IDEMPOTENCY_KEY
-        );
+        OrderResponse response = service.create(request, IDEMPOTENCY_KEY);
 
-        assertEquals(
-                existingOrder.getId(),
-                response.id()
-        );
+        assertEquals(existingOrder.getId(), response.id());
 
-        verify(repository, times(2))
-                .findByCustomerIdAndIdempotencyKey(
-                        customerId,
-                        IDEMPOTENCY_KEY
-                );
+        verify(repository, times(2)).findByCustomerIdAndIdempotencyKey(customerId, IDEMPOTENCY_KEY);
 
-        verify(flashSaleService)
-                .getByIdForUpdate(flashSaleId);
+        verify(flashSaleService).getByIdForUpdate(flashSaleId);
 
-        verify(repository, never())
-                .sumPurchasedQuantity(
-                        any(UUID.class),
-                        any(UUID.class)
-                );
+        verify(repository, never()).sumPurchasedQuantity(any(UUID.class), any(UUID.class));
 
-        verify(flashSaleService, never())
-                .reserve(any(UUID.class), anyLong());
+        verify(flashSaleService, never()).reserve(any(UUID.class), anyLong());
 
         verifyNoInteractions(inventoryService);
 
-        verify(repository, never())
-                .save(any(Order.class));
+        verify(repository, never()).save(any(Order.class));
     }
 
     @Test
@@ -649,68 +431,31 @@ class OrderServiceTest {
 
         mockPurchasedQuantity(0);
 
-        when(repository
-                .findByCustomerIdAndIdempotencyKey(
-                        customerId,
-                        IDEMPOTENCY_KEY
-                ))
-                .thenReturn(Optional.empty())
-                .thenReturn(Optional.empty())
-                .thenReturn(Optional.of(existingOrder));
+        when(repository.findByCustomerIdAndIdempotencyKey(customerId, IDEMPOTENCY_KEY)).thenReturn(Optional.empty()).thenReturn(Optional.empty()).thenReturn(Optional.of(existingOrder));
 
-        when(repository.save(any(Order.class)))
-                .thenThrow(
-                        new DuplicateOrderKeyException(
-                                new RuntimeException(
-                                        "Duplicate key"
-                                )
-                        )
-                );
+        when(repository.save(any(Order.class))).thenThrow(new DuplicateOrderKeyException(new RuntimeException("Duplicate key")));
 
-        OrderResponse response = service.create(
-                request,
-                IDEMPOTENCY_KEY
-        );
+        OrderResponse response = service.create(request, IDEMPOTENCY_KEY);
 
-        assertEquals(
-                existingOrder.getId(),
-                response.id()
-        );
+        assertEquals(existingOrder.getId(), response.id());
 
-        verify(repository, times(3))
-                .findByCustomerIdAndIdempotencyKey(
-                        customerId,
-                        IDEMPOTENCY_KEY
-                );
+        verify(repository, times(3)).findByCustomerIdAndIdempotencyKey(customerId, IDEMPOTENCY_KEY);
 
-        verify(transactionManager, times(2))
-                .getTransaction(
-                        any(TransactionDefinition.class)
-                );
+        verify(transactionManager, times(2)).getTransaction(any(TransactionDefinition.class));
 
-        verify(transactionManager, times(1))
-                .rollback(any(TransactionStatus.class));
+        verify(transactionManager, times(1)).rollback(any(TransactionStatus.class));
 
-        verify(transactionManager, times(1))
-                .commit(any(TransactionStatus.class));
+        verify(transactionManager, times(1)).commit(any(TransactionStatus.class));
 
         InOrder inOrder = inOrder(transactionManager);
 
-        inOrder.verify(transactionManager)
-                .getTransaction(
-                        any(TransactionDefinition.class)
-                );
+        inOrder.verify(transactionManager).getTransaction(any(TransactionDefinition.class));
 
-        inOrder.verify(transactionManager)
-                .rollback(any(TransactionStatus.class));
+        inOrder.verify(transactionManager).rollback(any(TransactionStatus.class));
 
-        inOrder.verify(transactionManager)
-                .getTransaction(
-                        any(TransactionDefinition.class)
-                );
+        inOrder.verify(transactionManager).getTransaction(any(TransactionDefinition.class));
 
-        inOrder.verify(transactionManager)
-                .commit(any(TransactionStatus.class));
+        inOrder.verify(transactionManager).commit(any(TransactionStatus.class));
     }
 
     // ================================
@@ -720,53 +465,23 @@ class OrderServiceTest {
     @Test
     void shouldRejectZeroQuantity() {
 
-        CreateOrderRequest invalidRequest =
-                new CreateOrderRequest(
-                        customerId,
-                        flashSaleId,
-                        0
-                );
+        CreateOrderRequest invalidRequest = new CreateOrderRequest(customerId, flashSaleId, 0);
 
-        BusinessException ex = assertThrows(
-                BusinessException.class,
-                () -> service.create(
-                        invalidRequest,
-                        IDEMPOTENCY_KEY
-                )
-        );
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.create(invalidRequest, IDEMPOTENCY_KEY));
 
-        assertEquals(
-                ErrorCode.INVALID_ORDER_QUANTITY,
-                ex.getErrorCode()
-        );
+        assertEquals(ErrorCode.INVALID_ORDER_QUANTITY, ex.getErrorCode());
 
-        verifyNoInteractions(
-                repository,
-                flashSaleService,
-                inventoryService,
-                transactionManager
-        );
+        verifyNoInteractions(repository, flashSaleService, inventoryService, transactionManager);
     }
 
     @Test
     void shouldRejectEmptyIdempotencyKey() {
 
-        BusinessException ex = assertThrows(
-                BusinessException.class,
-                () -> service.create(request, "")
-        );
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.create(request, ""));
 
-        assertEquals(
-                ErrorCode.INVALID_ORDER_IDEMPOTENCY_KEY,
-                ex.getErrorCode()
-        );
+        assertEquals(ErrorCode.INVALID_ORDER_IDEMPOTENCY_KEY, ex.getErrorCode());
 
-        verifyNoInteractions(
-                repository,
-                flashSaleService,
-                inventoryService,
-                transactionManager
-        );
+        verifyNoInteractions(repository, flashSaleService, inventoryService, transactionManager);
     }
 
     // ================================
@@ -776,24 +491,15 @@ class OrderServiceTest {
     @Test
     void shouldGetOrderById() {
 
-        when(repository.findById(
-                existingOrder.getId()
-        )).thenReturn(Optional.of(existingOrder));
+        when(repository.findById(existingOrder.getId())).thenReturn(Optional.of(existingOrder));
 
-        OrderResponse response =
-                service.getById(existingOrder.getId());
+        OrderResponse response = service.getById(existingOrder.getId());
 
-        assertEquals(
-                existingOrder.getId(),
-                response.id()
-        );
+        assertEquals(existingOrder.getId(), response.id());
 
         assertEquals(customerId, response.customerId());
 
-        assertEquals(
-                Order.Status.PENDING_PAYMENT,
-                response.status()
-        );
+        assertEquals(Order.Status.PENDING_PAYMENT, response.status());
     }
 
     @Test
@@ -801,18 +507,11 @@ class OrderServiceTest {
 
         UUID orderId = UUID.randomUUID();
 
-        when(repository.findById(orderId))
-                .thenReturn(Optional.empty());
+        when(repository.findById(orderId)).thenReturn(Optional.empty());
 
-        BusinessException ex = assertThrows(
-                BusinessException.class,
-                () -> service.getById(orderId)
-        );
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.getById(orderId));
 
-        assertEquals(
-                ErrorCode.ORDER_NOT_FOUND,
-                ex.getErrorCode()
-        );
+        assertEquals(ErrorCode.ORDER_NOT_FOUND, ex.getErrorCode());
     }
 
     @Test
@@ -820,28 +519,17 @@ class OrderServiceTest {
 
         PageQuery query = new PageQuery(0, 20);
 
-        PageResult<Order> page = new PageResult<>(
-                List.of(existingOrder),
-                0,
-                20,
-                1,
-                1
-        );
+        PageResult<Order> page = new PageResult<>(List.of(existingOrder), 0, 20, 1, 1);
 
-        when(repository.findAll(query))
-                .thenReturn(page);
+        when(repository.findAll(query)).thenReturn(page);
 
-        PageResult<OrderResponse> result =
-                service.findAll(query);
+        PageResult<OrderResponse> result = service.findAll(query);
 
         assertEquals(1, result.content().size());
 
         assertEquals(1, result.totalElements());
 
-        assertEquals(
-                existingOrder.getId(),
-                result.content().getFirst().id()
-        );
+        assertEquals(existingOrder.getId(), result.content().getFirst().id());
 
         verify(repository).findAll(query);
     }
@@ -851,36 +539,17 @@ class OrderServiceTest {
 
         PageQuery query = new PageQuery(0, 20);
 
-        PageResult<Order> page = new PageResult<>(
-                List.of(existingOrder),
-                0,
-                20,
-                1,
-                1
-        );
+        PageResult<Order> page = new PageResult<>(List.of(existingOrder), 0, 20, 1, 1);
 
-        when(repository.findByCustomerId(
-                customerId,
-                query
-        )).thenReturn(page);
+        when(repository.findByCustomerId(customerId, query)).thenReturn(page);
 
-        PageResult<OrderResponse> result =
-                service.findByCustomerId(
-                        customerId,
-                        query
-                );
+        PageResult<OrderResponse> result = service.findByCustomerId(customerId, query);
 
         assertEquals(1, result.content().size());
 
-        assertEquals(
-                customerId,
-                result.content().getFirst().customerId()
-        );
+        assertEquals(customerId, result.content().getFirst().customerId());
 
-        verify(repository).findByCustomerId(
-                customerId,
-                query
-        );
+        verify(repository).findByCustomerId(customerId, query);
     }
 
     // ========================================
@@ -891,39 +560,25 @@ class OrderServiceTest {
     @Test
     void shouldCancelOrderAndReleaseReservation() {
 
-        when(repository.findByIdForUpdate(
-                existingOrder.getId()
-        )).thenReturn(Optional.of(existingOrder));
+        when(repository.findByIdForUpdate(existingOrder.getId())).thenReturn(Optional.of(existingOrder));
 
         mockSaveOrder();
 
-        OrderResponse response =
-                service.cancel(existingOrder.getId());
+        OrderResponse response = service.cancel(existingOrder.getId());
 
-        assertEquals(
-                Order.Status.CANCELLED,
-                response.status()
-        );
+        assertEquals(Order.Status.CANCELLED, response.status());
 
         assertFalse(response.canPay());
 
-        InOrder inOrder = inOrder(
-                repository,
-                flashSaleService,
-                inventoryService
-        );
+        InOrder inOrder = inOrder(repository, flashSaleService, inventoryService);
 
-        inOrder.verify(repository)
-                .findByIdForUpdate(existingOrder.getId());
+        inOrder.verify(repository).findByIdForUpdate(existingOrder.getId());
 
-        inOrder.verify(flashSaleService)
-                .release(flashSaleId, 1);
+        inOrder.verify(flashSaleService).release(flashSaleId, 1);
 
-        inOrder.verify(inventoryService)
-                .release(productId, 1);
+        inOrder.verify(inventoryService).release(productId, 1);
 
-        inOrder.verify(repository)
-                .save(existingOrder);
+        inOrder.verify(repository).save(existingOrder);
     }
 
     // TC20 - Cancel nhiều lần không release trùng
@@ -932,23 +587,16 @@ class OrderServiceTest {
 
         existingOrder.cancel(NOW);
 
-        when(repository.findByIdForUpdate(
-                existingOrder.getId()
-        )).thenReturn(Optional.of(existingOrder));
+        when(repository.findByIdForUpdate(existingOrder.getId())).thenReturn(Optional.of(existingOrder));
 
-        OrderResponse response =
-                service.cancel(existingOrder.getId());
+        OrderResponse response = service.cancel(existingOrder.getId());
 
-        assertEquals(
-                Order.Status.CANCELLED,
-                response.status()
-        );
+        assertEquals(Order.Status.CANCELLED, response.status());
 
         verifyNoInteractions(flashSaleService);
         verifyNoInteractions(inventoryService);
 
-        verify(repository, never())
-                .save(any(Order.class));
+        verify(repository, never()).save(any(Order.class));
     }
 
     // TC21 - Không cho Cancel Order đã thanh toán
@@ -957,25 +605,16 @@ class OrderServiceTest {
 
         existingOrder.markPaid(NOW);
 
-        when(repository.findByIdForUpdate(
-                existingOrder.getId()
-        )).thenReturn(Optional.of(existingOrder));
+        when(repository.findByIdForUpdate(existingOrder.getId())).thenReturn(Optional.of(existingOrder));
 
-        BusinessException ex = assertThrows(
-                BusinessException.class,
-                () -> service.cancel(existingOrder.getId())
-        );
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.cancel(existingOrder.getId()));
 
-        assertEquals(
-                ErrorCode.INVALID_ORDER_STATE,
-                ex.getErrorCode()
-        );
+        assertEquals(ErrorCode.INVALID_ORDER_STATE, ex.getErrorCode());
 
         verifyNoInteractions(flashSaleService);
         verifyNoInteractions(inventoryService);
 
-        verify(repository, never())
-                .save(any(Order.class));
+        verify(repository, never()).save(any(Order.class));
     }
 
 // ========================================
@@ -986,78 +625,47 @@ class OrderServiceTest {
     @Test
     void shouldNotExpireOrderBeforeDeadline() {
 
-        when(repository.findByIdForUpdate(
-                existingOrder.getId()
-        )).thenReturn(Optional.of(existingOrder));
+        when(repository.findByIdForUpdate(existingOrder.getId())).thenReturn(Optional.of(existingOrder));
 
-        boolean result =
-                service.expire(existingOrder.getId());
+        boolean result = service.expire(existingOrder.getId());
 
         assertFalse(result);
 
-        assertEquals(
-                Order.Status.PENDING_PAYMENT,
-                existingOrder.getStatus()
-        );
+        assertEquals(Order.Status.PENDING_PAYMENT, existingOrder.getStatus());
 
         verifyNoInteractions(flashSaleService);
         verifyNoInteractions(inventoryService);
 
-        verify(repository, never())
-                .save(any(Order.class));
+        verify(repository, never()).save(any(Order.class));
     }
 
     // TC23 - Expire thành công và release hàng
     @Test
     void shouldExpireOrderAndReleaseReservation() {
 
-        Clock expiredClock = Clock.fixed(
-                NOW.plus(PAYMENT_TIMEOUT),
-                ZoneOffset.UTC
-        );
+        Clock expiredClock = Clock.fixed(NOW.plus(PAYMENT_TIMEOUT), ZoneOffset.UTC);
 
-        service = new OrderService(
-                repository,
-                flashSaleService,
-                inventoryService,
-                expiredClock,
-                transactionManager,
-                PAYMENT_TIMEOUT
-        );
+        service = new OrderService(repository, flashSaleService, inventoryService, expiredClock, transactionManager, PAYMENT_TIMEOUT);
 
-        when(repository.findByIdForUpdate(
-                existingOrder.getId()
-        )).thenReturn(Optional.of(existingOrder));
+        when(repository.findByIdForUpdate(existingOrder.getId())).thenReturn(Optional.of(existingOrder));
 
         mockSaveOrder();
 
-        boolean result =
-                service.expire(existingOrder.getId());
+        boolean result = service.expire(existingOrder.getId());
 
         assertTrue(result);
 
-        assertEquals(
-                Order.Status.EXPIRED,
-                existingOrder.getStatus()
-        );
+        assertEquals(Order.Status.EXPIRED, existingOrder.getStatus());
 
-        InOrder inOrder = inOrder(
-                repository,
-                flashSaleService,
-                inventoryService
-        );
+        InOrder inOrder = inOrder(repository, flashSaleService, inventoryService);
 
-        inOrder.verify(repository)
-                .findByIdForUpdate(existingOrder.getId());
+        inOrder.verify(repository).findByIdForUpdate(existingOrder.getId());
 
-        inOrder.verify(flashSaleService)
-                .release(flashSaleId, 1);
+        inOrder.verify(flashSaleService).release(flashSaleId, 1);
 
-        inOrder.verify(inventoryService)
-                .release(productId, 1);
+        inOrder.verify(inventoryService).release(productId, 1);
 
-        inOrder.verify(repository)
-                .save(existingOrder);
+        inOrder.verify(repository).save(existingOrder);
     }
 
     // TC24 - Không expire Order đã Cancel
@@ -1066,63 +674,40 @@ class OrderServiceTest {
 
         existingOrder.cancel(NOW);
 
-        when(repository.findByIdForUpdate(
-                existingOrder.getId()
-        )).thenReturn(Optional.of(existingOrder));
+        when(repository.findByIdForUpdate(existingOrder.getId())).thenReturn(Optional.of(existingOrder));
 
-        boolean result =
-                service.expire(existingOrder.getId());
+        boolean result = service.expire(existingOrder.getId());
 
         assertFalse(result);
 
-        assertEquals(
-                Order.Status.CANCELLED,
-                existingOrder.getStatus()
-        );
+        assertEquals(Order.Status.CANCELLED, existingOrder.getStatus());
 
         verifyNoInteractions(flashSaleService);
         verifyNoInteractions(inventoryService);
 
-        verify(repository, never())
-                .save(any(Order.class));
+        verify(repository, never()).save(any(Order.class));
     }
 
     // TC25 - Không expire lại Order đã Expired
     @Test
     void shouldSkipExpirationWhenAlreadyExpired() {
 
-        Instant expiresAt =
-                NOW.plus(PAYMENT_TIMEOUT);
+        Instant expiresAt = NOW.plus(PAYMENT_TIMEOUT);
 
         existingOrder.expire(expiresAt);
 
-        service = new OrderService(
-                repository,
-                flashSaleService,
-                inventoryService,
-                Clock.fixed(expiresAt, ZoneOffset.UTC),
-                transactionManager,
-                PAYMENT_TIMEOUT
-        );
+        service = new OrderService(repository, flashSaleService, inventoryService, Clock.fixed(expiresAt, ZoneOffset.UTC), transactionManager, PAYMENT_TIMEOUT);
 
-        when(repository.findByIdForUpdate(
-                existingOrder.getId()
-        )).thenReturn(Optional.of(existingOrder));
+        when(repository.findByIdForUpdate(existingOrder.getId())).thenReturn(Optional.of(existingOrder));
 
-        assertFalse(
-                service.expire(existingOrder.getId())
-        );
+        assertFalse(service.expire(existingOrder.getId()));
 
-        assertEquals(
-                Order.Status.EXPIRED,
-                existingOrder.getStatus()
-        );
+        assertEquals(Order.Status.EXPIRED, existingOrder.getStatus());
 
         verifyNoInteractions(flashSaleService);
         verifyNoInteractions(inventoryService);
 
-        verify(repository, never())
-                .save(any(Order.class));
+        verify(repository, never()).save(any(Order.class));
     }
 
     // ================================
@@ -1131,105 +716,57 @@ class OrderServiceTest {
 
     private void mockTransaction() {
 
-        when(transactionManager.getTransaction(
-                any(TransactionDefinition.class)
-        )).thenAnswer(invocation ->
-                new SimpleTransactionStatus()
-        );
+        when(transactionManager.getTransaction(any(TransactionDefinition.class))).thenAnswer(invocation -> new SimpleTransactionStatus());
     }
 
     private void mockNoExistingOrder() {
 
-        when(repository
-                .findByCustomerIdAndIdempotencyKey(
-                        customerId,
-                        IDEMPOTENCY_KEY
-                ))
-                .thenReturn(Optional.empty());
+        when(repository.findByCustomerIdAndIdempotencyKey(customerId, IDEMPOTENCY_KEY)).thenReturn(Optional.empty());
     }
 
     private void mockExistingOrder() {
 
-        when(repository
-                .findByCustomerIdAndIdempotencyKey(
-                        customerId,
-                        IDEMPOTENCY_KEY
-                ))
-                .thenReturn(Optional.of(existingOrder));
+        when(repository.findByCustomerIdAndIdempotencyKey(customerId, IDEMPOTENCY_KEY)).thenReturn(Optional.of(existingOrder));
     }
 
-    private void mockActiveFlashSale(
-            long maxPerCustomer
-    ) {
+    private void mockActiveFlashSale(long maxPerCustomer) {
 
-        when(flashSaleService.getByIdForUpdate(
-                flashSaleId
-        )).thenReturn(
-                createFlashSaleResponse(
-                        true,
-                        maxPerCustomer
-                )
-        );
+        when(flashSaleService.getByIdForUpdate(flashSaleId)).thenReturn(createFlashSaleResponse(true, maxPerCustomer));
     }
 
-    private void mockPurchasedQuantity(
-            long quantity
-    ) {
+    private void mockPurchasedQuantity(long quantity) {
 
-        when(repository.sumPurchasedQuantity(
-                customerId,
-                flashSaleId
-        )).thenReturn(quantity);
+        when(repository.sumPurchasedQuantity(customerId, flashSaleId)).thenReturn(quantity);
     }
 
     private void mockSaveOrder() {
 
-        when(repository.save(any(Order.class)))
-                .thenAnswer(invocation ->
-                        invocation.getArgument(0)
-                );
+        when(repository.save(any(Order.class))).thenAnswer(invocation -> invocation.getArgument(0));
     }
 
     private void verifyRollback() {
 
-        verify(transactionManager)
-                .rollback(any(TransactionStatus.class));
+        verify(transactionManager).rollback(any(TransactionStatus.class));
 
-        verify(transactionManager, never())
-                .commit(any(TransactionStatus.class));
+        verify(transactionManager, never()).commit(any(TransactionStatus.class));
     }
 
-    private FlashSaleResponse createFlashSaleResponse(
-            boolean active,
-            long maxPerCustomer
-    ) {
+    private FlashSaleResponse createFlashSaleResponse(boolean active, long maxPerCustomer) {
 
-        return new FlashSaleResponse(
-                flashSaleId,
-                productId,
-                "Samsung Super Flash Sale",
+        return new FlashSaleResponse(flashSaleId, productId, "Samsung Super Flash Sale",
 
-                ORIGINAL_PRICE,
-                SALE_PRICE,
+                ORIGINAL_PRICE, SALE_PRICE,
 
-                50,
-                0,
-                0,
-                50,
+                50, 0, 0, 50,
 
                 maxPerCustomer,
 
-                START,
-                END,
+                START, END,
 
-                active
-                        ? FlashSale.Status.PUBLISHED
-                        : FlashSale.Status.DRAFT,
+                active ? FlashSale.Status.PUBLISHED : FlashSale.Status.DRAFT,
 
                 active,
 
-                START.minusSeconds(3600),
-                START.minusSeconds(3600)
-        );
+                START.minusSeconds(3600), START.minusSeconds(3600));
     }
 }

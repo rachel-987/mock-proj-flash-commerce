@@ -37,12 +37,7 @@ public class FlashSaleService {
 
     private final Clock clock;
 
-    public FlashSaleService(
-            FlashSaleRepository repository,
-            ProductService productService,
-            InventoryService inventoryService,
-            Clock clock
-    ) {
+    public FlashSaleService(FlashSaleRepository repository, ProductService productService, InventoryService inventoryService, Clock clock) {
         this.repository = repository;
         this.productService = productService;
         this.inventoryService = inventoryService;
@@ -50,63 +45,37 @@ public class FlashSaleService {
     }
 
     @Transactional
-    public FlashSaleResponse create(
-            CreateFlashSaleRequest request
-    ) {
-        ProductResponse product =
-                getActiveProduct(request.productId());
+    public FlashSaleResponse create(CreateFlashSaleRequest request) {
+        ProductResponse product = getActiveProduct(request.productId());
 
-        inventoryService.getByProductId(
-                request.productId()
-        );
+        inventoryService.getByProductId(request.productId());
 
         Instant now = clock.instant();
 
-        FlashSale flashSale = FlashSale.create(
-                request.productId(),
-                request.name(),
+        FlashSale flashSale = FlashSale.create(request.productId(), request.name(),
 
-                Money.of(product.price()),
-                Money.of(request.salePrice()),
+                Money.of(product.price()), Money.of(request.salePrice()),
 
-                request.totalQuantity(),
-                request.maxPerCustomer(),
+                request.totalQuantity(), request.maxPerCustomer(),
 
-                request.startAt(),
-                request.endAt(),
+                request.startAt(), request.endAt(),
 
-                now
-        );
+                now);
 
         return save(flashSale, now);
     }
 
     public FlashSaleResponse getById(UUID id) {
 
-        return FlashSaleResponse.from(
-                findFlashSale(id),
-                clock.instant()
-        );
+        return FlashSaleResponse.from(findFlashSale(id), clock.instant());
     }
 
-    public PageResult<FlashSaleResponse> findAll(
-            PageQuery query
-    ) {
-        PageResult<FlashSale> result =
-                repository.findAll(query);
+    public PageResult<FlashSaleResponse> findAll(PageQuery query) {
+        PageResult<FlashSale> result = repository.findAll(query);
 
         Instant now = clock.instant();
 
-        return new PageResult<>(
-                result.content()
-                        .stream()
-                        .map(f -> FlashSaleResponse.from(f, now))
-                        .toList(),
-                result.page(),
-                result.size(),
-                result.totalElements(),
-                result.totalPages()
-        );
+        return new PageResult<>(result.content().stream().map(f -> FlashSaleResponse.from(f, now)).toList(), result.page(), result.size(), result.totalElements(), result.totalPages());
     }
 
     @Transactional
@@ -116,9 +85,7 @@ public class FlashSaleService {
 
         getActiveProduct(flashSale.getProductId());
 
-        inventoryService.getByProductId(
-                flashSale.getProductId()
-        );
+        inventoryService.getByProductId(flashSale.getProductId());
 
         Instant now = clock.instant();
 
@@ -156,17 +123,11 @@ public class FlashSaleService {
 
         FlashSale flashSale = findFlashSaleForUpdate(id);
 
-        return FlashSaleResponse.from(
-                flashSale,
-                clock.instant()
-        );
+        return FlashSaleResponse.from(flashSale, clock.instant());
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
-    public FlashSaleResponse reserve(
-            UUID id,
-            long quantity
-    ) {
+    public FlashSaleResponse reserve(UUID id, long quantity) {
         FlashSale flashSale = findFlashSaleForUpdate(id);
 
         getActiveProduct(flashSale.getProductId());
@@ -179,10 +140,7 @@ public class FlashSaleService {
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
-    public FlashSaleResponse release(
-            UUID id,
-            long quantity
-    ) {
+    public FlashSaleResponse release(UUID id, long quantity) {
         FlashSale flashSale = findFlashSaleForUpdate(id);
 
         Instant now = clock.instant();
@@ -194,41 +152,26 @@ public class FlashSaleService {
 
     private FlashSale findFlashSale(UUID id) {
 
-        return repository.findById(id)
-                .orElseThrow(() -> new BusinessException(
-                        ErrorCode.FLASH_SALE_NOT_FOUND
-                ));
+        return repository.findById(id).orElseThrow(() -> new BusinessException(ErrorCode.FLASH_SALE_NOT_FOUND));
     }
 
     private FlashSale findFlashSaleForUpdate(UUID id) {
 
-        return repository.findByIdForUpdate(id)
-                .orElseThrow(() -> new BusinessException(
-                        ErrorCode.FLASH_SALE_NOT_FOUND
-                ));
+        return repository.findByIdForUpdate(id).orElseThrow(() -> new BusinessException(ErrorCode.FLASH_SALE_NOT_FOUND));
     }
 
     private ProductResponse getActiveProduct(UUID productId) {
 
-        ProductResponse product =
-                productService.getById(productId);
+        ProductResponse product = productService.getById(productId);
 
         if (product.status() != Product.Status.ACTIVE) {
-            throw new BusinessException(
-                    ErrorCode.FLASH_SALE_PRODUCT_INACTIVE
-            );
+            throw new BusinessException(ErrorCode.FLASH_SALE_PRODUCT_INACTIVE);
         }
 
         return product;
     }
 
-    private FlashSaleResponse save(
-            FlashSale flashSale,
-            Instant now
-    ) {
-        return FlashSaleResponse.from(
-                repository.save(flashSale),
-                now
-        );
+    private FlashSaleResponse save(FlashSale flashSale, Instant now) {
+        return FlashSaleResponse.from(repository.save(flashSale), now);
     }
 }

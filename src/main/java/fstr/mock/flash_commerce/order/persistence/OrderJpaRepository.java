@@ -17,19 +17,11 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-public interface OrderJpaRepository
-        extends JpaRepository<OrderJpaEntity, UUID> {
+public interface OrderJpaRepository extends JpaRepository<OrderJpaEntity, UUID> {
 
-    Optional<OrderJpaEntity>
-    findByCustomerIdAndIdempotencyKey(
-            UUID customerId,
-            String idempotencyKey
-    );
+    Optional<OrderJpaEntity> findByCustomerIdAndIdempotencyKey(UUID customerId, String idempotencyKey);
 
-    Page<OrderJpaEntity> findByCustomerId(
-            UUID customerId,
-            Pageable pageable
-    );
+    Page<OrderJpaEntity> findByCustomerId(UUID customerId, Pageable pageable);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""

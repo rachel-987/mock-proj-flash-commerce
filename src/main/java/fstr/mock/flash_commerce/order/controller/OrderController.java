@@ -31,31 +31,19 @@ public class OrderController {
     @PostMapping
     public ResponseEntity<OrderResponse> create(
 
-            @RequestHeader("Idempotency-Key")
-            String idempotencyKey,
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
 
-            @Valid @RequestBody
-            CreateOrderRequest request
-    ) {
+            @Valid @RequestBody CreateOrderRequest request) {
 
-        OrderResponse response =
-                service.create(
-                        request,
-                        idempotencyKey
-                );
+        OrderResponse response = service.create(request, idempotencyKey);
 
-        URI location = URI.create(
-                "/api/v1/orders/" + response.id()
-        );
+        URI location = URI.create("/api/v1/orders/" + response.id());
 
-        return ResponseEntity.created(location)
-                .body(response);
+        return ResponseEntity.created(location).body(response);
     }
 
     @GetMapping("/{id}")
-    public OrderResponse getById(
-            @PathVariable UUID id
-    ) {
+    public OrderResponse getById(@PathVariable UUID id) {
 
         return service.getById(id);
     }
@@ -63,16 +51,11 @@ public class OrderController {
     @GetMapping
     public PageResult<OrderResponse> findAll(
 
-            @RequestParam(defaultValue = "0")
-            int page,
+            @RequestParam(defaultValue = "0") int page,
 
-            @RequestParam(defaultValue = "20")
-            int size
-    ) {
+            @RequestParam(defaultValue = "20") int size) {
 
-        return service.findAll(
-                new PageQuery(page, size)
-        );
+        return service.findAll(new PageQuery(page, size));
     }
 
     @GetMapping("/customers/{customerId}")
@@ -80,23 +63,15 @@ public class OrderController {
 
             @PathVariable UUID customerId,
 
-            @RequestParam(defaultValue = "0")
-            int page,
+            @RequestParam(defaultValue = "0") int page,
 
-            @RequestParam(defaultValue = "20")
-            int size
-    ) {
+            @RequestParam(defaultValue = "20") int size) {
 
-        return service.findByCustomerId(
-                customerId,
-                new PageQuery(page, size)
-        );
+        return service.findByCustomerId(customerId, new PageQuery(page, size));
     }
 
     @PatchMapping("/{id}/cancel")
-    public OrderResponse cancel(
-            @PathVariable UUID id
-    ) {
+    public OrderResponse cancel(@PathVariable UUID id) {
 
         return service.cancel(id);
     }

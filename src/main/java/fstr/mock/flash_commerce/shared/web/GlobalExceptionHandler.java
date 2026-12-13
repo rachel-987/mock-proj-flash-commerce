@@ -16,9 +16,7 @@ import java.util.Map;
 public class GlobalExceptionHandler {
 
     @ExceptionHandler(BusinessException.class)
-    public ProblemDetail handleBusinessException(
-            BusinessException ex
-    ) {
+    public ProblemDetail handleBusinessException(BusinessException ex) {
         HttpStatus status = switch (ex.getErrorCode()) {
 
             case PRODUCT_NOT_FOUND,
@@ -41,26 +39,16 @@ public class GlobalExceptionHandler {
             default -> HttpStatus.BAD_REQUEST;
         };
 
-        ProblemDetail problem =
-                ProblemDetail.forStatusAndDetail(
-                        status,
-                        ex.getMessage()
-                );
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, ex.getMessage());
 
-        problem.setProperty(
-                "code",
-                ex.getErrorCode().name()
-        );
+        problem.setProperty("code", ex.getErrorCode().name());
 
         return problem;
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ProblemDetail handleValidationException(
-            MethodArgumentNotValidException ex
-    ) {
-        Map<String, String> errors =
-                new LinkedHashMap<>();
+    public ProblemDetail handleValidationException(MethodArgumentNotValidException ex) {
+        Map<String, String> errors = new LinkedHashMap<>();
 
         ex.getBindingResult()
                 .getFieldErrors()
@@ -71,16 +59,9 @@ public class GlobalExceptionHandler {
                         )
                 );
 
-        ProblemDetail problem =
-                ProblemDetail.forStatusAndDetail(
-                        HttpStatus.BAD_REQUEST,
-                        "Request validation failed"
-                );
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Request validation failed");
 
-        problem.setProperty(
-                "code",
-                ErrorCode.INVALID_REQUEST.name()
-        );
+        problem.setProperty("code", ErrorCode.INVALID_REQUEST.name());
 
         problem.setProperty("errors", errors);
 

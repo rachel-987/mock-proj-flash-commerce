@@ -33,10 +33,7 @@ public record FlashSaleResponse(
 
 ) {
 
-    public static FlashSaleResponse from(
-            FlashSale flashSale,
-            Instant now
-    ) {
+    public static FlashSaleResponse from(FlashSale flashSale, Instant now) {
         return new FlashSaleResponse(
                 flashSale.getId(),
                 flashSale.getProductId(),

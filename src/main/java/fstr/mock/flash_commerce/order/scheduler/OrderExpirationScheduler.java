@@ -15,34 +15,24 @@ import java.util.UUID;
 @Component
 public class OrderExpirationScheduler {
 
-    private static final Logger log =
-            LoggerFactory.getLogger(
-                    OrderExpirationScheduler.class
-            );
+    private static final Logger log = LoggerFactory.getLogger(OrderExpirationScheduler.class);
 
     private final OrderService orderService;
 
     private final int batchSize;
 
-    public OrderExpirationScheduler(
-            OrderService orderService,
+    public OrderExpirationScheduler(OrderService orderService,
 
-            @Value("${app.order.expiration.batch-size:100}")
-            int batchSize
-    ) {
+                                    @Value("${app.order.expiration.batch-size:100}") int batchSize) {
 
         this.orderService = orderService;
         this.batchSize = batchSize;
     }
 
-    @Scheduled(
-            fixedDelayString =
-                    "${app.order.expiration.fixed-delay-ms:30000}"
-    )
+    @Scheduled(fixedDelayString = "${app.order.expiration.fixed-delay-ms:30000}")
     public void expireOrders() {
 
-        List<UUID> orderIds =
-                orderService.findExpiredOrderIds(batchSize);
+        List<UUID> orderIds = orderService.findExpiredOrderIds(batchSize);
 
         if (orderIds.isEmpty()) {
             return;
@@ -56,8 +46,7 @@ public class OrderExpirationScheduler {
 
             try {
 
-                boolean success =
-                        orderService.expire(orderId);
+                boolean success = orderService.expire(orderId);
 
                 if (success) {
                     expired++;
@@ -69,21 +58,10 @@ public class OrderExpirationScheduler {
 
                 failed++;
 
-                log.error(
-                        "Failed to expire order: {}",
-                        orderId,
-                        ex
-                );
+                log.error("Failed to expire order: {}", orderId, ex);
             }
         }
 
-        log.info(
-                "Order expiration completed: " +
-                        "scanned={}, expired={}, skipped={}, failed={}",
-                orderIds.size(),
-                expired,
-                skipped,
-                failed
-        );
+        log.info("Order expiration completed: " + "scanned={}, expired={}, skipped={}, failed={}", orderIds.size(), expired, skipped, failed);
     }
 }

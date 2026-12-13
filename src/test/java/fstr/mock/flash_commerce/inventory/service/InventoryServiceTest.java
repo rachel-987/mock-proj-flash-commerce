@@ -46,74 +46,50 @@ class InventoryServiceTest {
 
     private Inventory inventory;
 
-    private static final Instant NOW =
-            Instant.parse("2026-01-01T00:00:00Z");
+    private static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
 
     @BeforeEach
     void setUp() {
 
-        Clock clock = Clock.fixed(
-                NOW,
-                ZoneOffset.UTC
-        );
+        Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
 
-        inventoryService = new InventoryService(
-                repository,
-                productService,
-                clock
-        );
+        inventoryService = new InventoryService(repository, productService, clock);
 
         productId = UUID.randomUUID();
 
-        inventory = Inventory.create(
-                productId,
-                100,
-                NOW.minusSeconds(60)
-        );
+        inventory = Inventory.create(productId, 100, NOW.minusSeconds(60));
     }
 
     private void mockFindInventory() {
 
-        when(repository.findByProductId(productId))
-                .thenReturn(Optional.of(inventory));
+        when(repository.findByProductId(productId)).thenReturn(Optional.of(inventory));
     }
 
     private void mockFindInventoryForUpdate() {
 
-        when(repository.findByProductIdForUpdate(productId))
-                .thenReturn(Optional.of(inventory));
+        when(repository.findByProductIdForUpdate(productId)).thenReturn(Optional.of(inventory));
     }
 
     private void mockSaveInventory() {
 
-        when(repository.save(any(Inventory.class)))
-                .thenAnswer(invocation ->
-                        invocation.getArgument(0)
-                );
+        when(repository.save(any(Inventory.class))).thenAnswer(invocation -> invocation.getArgument(0));
     }
 
     private void mockTransaction() {
 
-        when(transactionManager.getTransaction(
-                any(TransactionDefinition.class)
-        )).thenAnswer(invocation ->
-                new SimpleTransactionStatus()
-        );
+        when(transactionManager.getTransaction(any(TransactionDefinition.class))).thenAnswer(invocation -> new SimpleTransactionStatus());
     }
 
     @Test
     void shouldCreateInventory() {
 
-        when(repository.existsByProductId(productId))
-                .thenReturn(false);
+        when(repository.existsByProductId(productId)).thenReturn(false);
 
         mockSaveInventory();
 
-        CreateInventoryRequest request =
-                new CreateInventoryRequest(productId, 100);
+        CreateInventoryRequest request = new CreateInventoryRequest(productId, 100);
 
-        InventoryResponse response =
-                inventoryService.create(request);
+        InventoryResponse response = inventoryService.create(request);
 
         assertEquals(productId, response.productId());
         assertEquals(100, response.totalStock());
@@ -128,25 +104,11 @@ class InventoryServiceTest {
     @Test
     void shouldRejectInventoryWhenProductNotFound() {
 
-        when(productService.getById(productId))
-                .thenThrow(new BusinessException(
-                        ErrorCode.PRODUCT_NOT_FOUND
-                ));
+        when(productService.getById(productId)).thenThrow(new BusinessException(ErrorCode.PRODUCT_NOT_FOUND));
 
-        BusinessException exception = assertThrows(
-                BusinessException.class,
-                () -> inventoryService.create(
-                        new CreateInventoryRequest(
-                                productId,
-                                100
-                        )
-                )
-        );
+        BusinessException exception = assertThrows(BusinessException.class, () -> inventoryService.create(new CreateInventoryRequest(productId, 100)));
 
-        assertEquals(
-                ErrorCode.PRODUCT_NOT_FOUND,
-                exception.getErrorCode()
-        );
+        assertEquals(ErrorCode.PRODUCT_NOT_FOUND, exception.getErrorCode());
 
         verifyNoInteractions(repository);
     }
@@ -154,36 +116,21 @@ class InventoryServiceTest {
     @Test
     void shouldRejectDuplicateInventory() {
 
-        when(repository.existsByProductId(productId))
-                .thenReturn(true);
+        when(repository.existsByProductId(productId)).thenReturn(true);
 
-        BusinessException exception = assertThrows(
-                BusinessException.class,
-                () -> inventoryService.create(
-                        new CreateInventoryRequest(
-                                productId,
-                                100
-                        )
-                )
-        );
+        BusinessException exception = assertThrows(BusinessException.class, () -> inventoryService.create(new CreateInventoryRequest(productId, 100)));
 
-        assertEquals(
-                ErrorCode.INVENTORY_ALREADY_EXISTS,
-                exception.getErrorCode()
-        );
+        assertEquals(ErrorCode.INVENTORY_ALREADY_EXISTS, exception.getErrorCode());
 
-        verify(repository, never())
-                .save(any(Inventory.class));
+        verify(repository, never()).save(any(Inventory.class));
     }
 
     @Test
     void shouldGetInventoryById() {
 
-        when(repository.findById(inventory.getId()))
-                .thenReturn(Optional.of(inventory));
+        when(repository.findById(inventory.getId())).thenReturn(Optional.of(inventory));
 
-        InventoryResponse response =
-                inventoryService.getById(inventory.getId());
+        InventoryResponse response = inventoryService.getById(inventory.getId());
 
         assertEquals(inventory.getId(), response.id());
         assertEquals(100, response.totalStock());
@@ -194,8 +141,7 @@ class InventoryServiceTest {
 
         mockFindInventory();
 
-        InventoryResponse response =
-                inventoryService.getByProductId(productId);
+        InventoryResponse response = inventoryService.getByProductId(productId);
 
         assertEquals(productId, response.productId());
         assertEquals(100, response.availableStock());
@@ -204,18 +150,11 @@ class InventoryServiceTest {
     @Test
     void shouldThrowExceptionWhenInventoryNotFound() {
 
-        when(repository.findByProductId(productId))
-                .thenReturn(Optional.empty());
+        when(repository.findByProductId(productId)).thenReturn(Optional.empty());
 
-        BusinessException exception = assertThrows(
-                BusinessException.class,
-                () -> inventoryService.getByProductId(productId)
-        );
+        BusinessException exception = assertThrows(BusinessException.class, () -> inventoryService.getByProductId(productId));
 
-        assertEquals(
-                ErrorCode.INVENTORY_NOT_FOUND,
-                exception.getErrorCode()
-        );
+        assertEquals(ErrorCode.INVENTORY_NOT_FOUND, exception.getErrorCode());
     }
 
     @Test
@@ -224,8 +163,7 @@ class InventoryServiceTest {
         mockFindInventoryForUpdate();
         mockSaveInventory();
 
-        InventoryResponse response =
-                inventoryService.restock(productId, 50);
+        InventoryResponse response = inventoryService.restock(productId, 50);
 
         assertEquals(150, response.totalStock());
         assertEquals(150, response.availableStock());
@@ -237,24 +175,13 @@ class InventoryServiceTest {
     @Test
     void shouldReserveStock() {
 
-        Inventory updatedInventory = Inventory.restore(
-                inventory.getId(),
-                productId,
-                100,
-                30,
-                NOW.minusSeconds(60),
-                NOW,
-                1L
-        );
+        Inventory updatedInventory = Inventory.restore(inventory.getId(), productId, 100, 30, NOW.minusSeconds(60), NOW, 1L);
 
-        when(repository.reserveStock(productId, 30, NOW))
-                .thenReturn(true);
+        when(repository.reserveStock(productId, 30, NOW)).thenReturn(true);
 
-        when(repository.findByProductId(productId))
-                .thenReturn(Optional.of(updatedInventory));
+        when(repository.findByProductId(productId)).thenReturn(Optional.of(updatedInventory));
 
-        InventoryResponse response =
-                inventoryService.reserve(productId, 30);
+        InventoryResponse response = inventoryService.reserve(productId, 30);
 
         assertEquals(100, response.totalStock());
         assertEquals(30, response.reservedStock());
@@ -264,31 +191,21 @@ class InventoryServiceTest {
 
         verify(repository).findByProductId(productId);
 
-        verify(repository, never())
-                .save(any(Inventory.class));
+        verify(repository, never()).save(any(Inventory.class));
     }
 
     @Test
     void shouldRejectInsufficientStock() {
 
-        when(repository.reserveStock(productId, 101, NOW))
-                .thenReturn(false);
+        when(repository.reserveStock(productId, 101, NOW)).thenReturn(false);
 
-        when(repository.existsByProductId(productId))
-                .thenReturn(true);
+        when(repository.existsByProductId(productId)).thenReturn(true);
 
-        BusinessException exception = assertThrows(
-                BusinessException.class,
-                () -> inventoryService.reserve(productId, 101)
-        );
+        BusinessException exception = assertThrows(BusinessException.class, () -> inventoryService.reserve(productId, 101));
 
-        assertEquals(
-                ErrorCode.INSUFFICIENT_STOCK,
-                exception.getErrorCode()
-        );
+        assertEquals(ErrorCode.INSUFFICIENT_STOCK, exception.getErrorCode());
 
-        verify(repository, never())
-                .save(any(Inventory.class));
+        verify(repository, never()).save(any(Inventory.class));
     }
 
     @Test
@@ -299,8 +216,7 @@ class InventoryServiceTest {
         mockFindInventoryForUpdate();
         mockSaveInventory();
 
-        InventoryResponse response =
-                inventoryService.release(productId, 10);
+        InventoryResponse response = inventoryService.release(productId, 10);
 
         assertEquals(100, response.totalStock());
         assertEquals(20, response.reservedStock());
@@ -317,8 +233,7 @@ class InventoryServiceTest {
         mockFindInventoryForUpdate();
         mockSaveInventory();
 
-        InventoryResponse response =
-                inventoryService.confirm(productId, 30);
+        InventoryResponse response = inventoryService.confirm(productId, 30);
 
         assertEquals(70, response.totalStock());
         assertEquals(0, response.reservedStock());
@@ -332,18 +247,11 @@ class InventoryServiceTest {
 
         mockFindInventoryForUpdate();
 
-        BusinessException exception = assertThrows(
-                BusinessException.class,
-                () -> inventoryService.confirm(productId, 10)
-        );
+        BusinessException exception = assertThrows(BusinessException.class, () -> inventoryService.confirm(productId, 10));
 
-        assertEquals(
-                ErrorCode.INSUFFICIENT_RESERVED_STOCK,
-                exception.getErrorCode()
-        );
+        assertEquals(ErrorCode.INSUFFICIENT_RESERVED_STOCK, exception.getErrorCode());
 
-        verify(repository, never())
-                .save(any(Inventory.class));
+        verify(repository, never()).save(any(Inventory.class));
     }
 
 //    @Test
@@ -408,35 +316,21 @@ class InventoryServiceTest {
     @Test
     void shouldRejectReserveWhenInventoryNotFound() {
 
-        when(repository.reserveStock(productId, 1, NOW))
-                .thenReturn(false);
+        when(repository.reserveStock(productId, 1, NOW)).thenReturn(false);
 
-        when(repository.existsByProductId(productId))
-                .thenReturn(false);
+        when(repository.existsByProductId(productId)).thenReturn(false);
 
-        BusinessException exception = assertThrows(
-                BusinessException.class,
-                () -> inventoryService.reserve(productId, 1)
-        );
+        BusinessException exception = assertThrows(BusinessException.class, () -> inventoryService.reserve(productId, 1));
 
-        assertEquals(
-                ErrorCode.INVENTORY_NOT_FOUND,
-                exception.getErrorCode()
-        );
+        assertEquals(ErrorCode.INVENTORY_NOT_FOUND, exception.getErrorCode());
     }
 
     @Test
     void shouldRejectReserveWithNegativeQuantity() {
 
-        BusinessException exception = assertThrows(
-                BusinessException.class,
-                () -> inventoryService.reserve(productId, -10)
-        );
+        BusinessException exception = assertThrows(BusinessException.class, () -> inventoryService.reserve(productId, -10));
 
-        assertEquals(
-                ErrorCode.INVALID_STOCK_QUANTITY,
-                exception.getErrorCode()
-        );
+        assertEquals(ErrorCode.INVALID_STOCK_QUANTITY, exception.getErrorCode());
 
         verifyNoInteractions(repository);
     }

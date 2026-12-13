@@ -139,11 +139,9 @@ public class OrderJpaEntity extends BaseJpaEntity {
 
         entity.quantity = order.getQuantity();
 
-        entity.unitPrice =
-                order.getUnitPrice().amount();
+        entity.unitPrice = order.getUnitPrice().amount();
 
-        entity.totalAmount =
-                order.getTotalAmount().amount();
+        entity.totalAmount = order.getTotalAmount().amount();
 
         entity.status = order.getStatus();
 

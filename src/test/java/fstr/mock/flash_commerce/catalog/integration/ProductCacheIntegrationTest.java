@@ -16,6 +16,11 @@ import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
 
+import java.time.Instant;
+import java.util.Date;
+import java.util.concurrent.*;
+import java.util.function.IntConsumer;
+
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -39,25 +44,14 @@ import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-@SpringBootTest(properties = {
-        "app.scheduling.enabled=false",
-        "app.cache.product.ttl=5m",
-        "spring.jpa.show-sql=false",
-        "spring.jpa.properties.hibernate.generate_statistics=true",
-        "logging.level.org.hibernate.SQL=OFF",
-        "logging.level.org.hibernate.stat=OFF",
-        "logging.level.fstr.mock.flash_commerce.catalog.cache=INFO"
-})
+@SpringBootTest(properties = {"app.scheduling.enabled=false", "app.cache.product.ttl=5m", "spring.jpa.show-sql=false", "spring.jpa.properties.hibernate.generate_statistics=true", "logging.level.org.hibernate.SQL=OFF", "logging.level.org.hibernate.stat=OFF", "logging.level.fstr.mock.flash_commerce.catalog.cache=INFO"})
 class ProductCacheIntegrationTest {
 
-    private static final BigDecimal ORIGINAL_PRICE =
-            new BigDecimal("18000000");
+    private static final BigDecimal ORIGINAL_PRICE = new BigDecimal("18000000");
 
-    private static final BigDecimal UPDATED_PRICE =
-            new BigDecimal("17000000");
+    private static final BigDecimal UPDATED_PRICE = new BigDecimal("17000000");
 
-    private static final String CACHE_PREFIX =
-            "fc:catalog:product:v1:";
+    private static final String CACHE_PREFIX = "fc:catalog:product:v1:";
 
     @Autowired
     private ProductService productService;
@@ -84,8 +78,7 @@ class ProductCacheIntegrationTest {
 
     private TransactionTemplate transactionTemplate;
 
-    private final List<String> testKeys =
-            new ArrayList<>();
+    private final List<String> testKeys = new ArrayList<>();
 
     // ========================================
     // SETUP & CLEANUP
@@ -94,16 +87,13 @@ class ProductCacheIntegrationTest {
     @BeforeEach
     void setUp() {
 
-        statistics = entityManagerFactory
-                .unwrap(SessionFactory.class)
-                .getStatistics();
+        statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
 
         assertTrue(statistics.isStatisticsEnabled());
 
         statistics.clear();
 
-        transactionTemplate =
-                new TransactionTemplate(transactionManager);
+        transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
     @AfterEach
@@ -122,14 +112,7 @@ class ProductCacheIntegrationTest {
 
     private ProductResponse createProduct() {
 
-        ProductResponse product = productService.create(
-                new CreateProductRequest(
-                        "TEST-" + UUID.randomUUID(),
-                        "Samsung Galaxy S24",
-                        "Product cache integration test",
-                        ORIGINAL_PRICE
-                )
-        );
+        ProductResponse product = productService.create(new CreateProductRequest("TEST-" + UUID.randomUUID(), "Samsung Galaxy S24", "Product cache integration test", ORIGINAL_PRICE));
 
         testKeys.add(cacheKey(product.id()));
 
@@ -138,11 +121,7 @@ class ProductCacheIntegrationTest {
 
     private UpdateProductRequest updateRequest() {
 
-        return new UpdateProductRequest(
-                "Samsung Galaxy S24 Updated",
-                "Updated description",
-                UPDATED_PRICE
-        );
+        return new UpdateProductRequest("Samsung Galaxy S24 Updated", "Updated description", UPDATED_PRICE);
     }
 
     private String cacheKey(UUID productId) {
@@ -152,25 +131,16 @@ class ProductCacheIntegrationTest {
 
     private boolean cacheExists(UUID productId) {
 
-        return Boolean.TRUE.equals(
-                redisTemplate.hasKey(
-                        cacheKey(productId)
-                )
-        );
+        return Boolean.TRUE.equals(redisTemplate.hasKey(cacheKey(productId)));
     }
 
     private ProductResponse getCachedProduct(UUID productId) {
 
-        String json = redisTemplate
-                .opsForValue()
-                .get(cacheKey(productId));
+        String json = redisTemplate.opsForValue().get(cacheKey(productId));
 
         assertNotNull(json, "Product cache does not exist");
 
-        return jsonMapper.readValue(
-                json,
-                ProductResponse.class
-        );
+        return jsonMapper.readValue(json, ProductResponse.class);
     }
 
     private long sqlCount() {
@@ -191,26 +161,19 @@ class ProductCacheIntegrationTest {
 
         statistics.clear();
 
-        ProductResponse response =
-                queryService.getById(product.id());
+        ProductResponse response = queryService.getById(product.id());
 
         long queries = sqlCount();
 
         assertEquals(product.id(), response.id());
 
-        assertEquals(
-                ORIGINAL_PRICE,
-                response.price()
-        );
+        assertEquals(ORIGINAL_PRICE, response.price());
 
         assertEquals(1L, queries);
 
         assertTrue(cacheExists(product.id()));
 
-        assertEquals(
-                response,
-                getCachedProduct(product.id())
-        );
+        assertEquals(response, getCachedProduct(product.id()));
     }
 
     // ========================================
@@ -223,30 +186,22 @@ class ProductCacheIntegrationTest {
         ProductResponse product = createProduct();
 
         // First request: Cache Miss
-        ProductResponse first =
-                queryService.getById(product.id());
+        ProductResponse first = queryService.getById(product.id());
 
         assertTrue(cacheExists(product.id()));
 
         statistics.clear();
 
         // Second request: Cache Hit
-        ProductResponse second =
-                queryService.getById(product.id());
+        ProductResponse second = queryService.getById(product.id());
 
         long queries = sqlCount();
 
         assertEquals(first, second);
 
-        assertEquals(
-                0L,
-                queries,
-                "Cache Hit should not execute SQL"
-        );
+        assertEquals(0L, queries, "Cache Hit should not execute SQL");
 
-        System.out.println(
-                "CACHE HIT SQL COUNT: " + queries
-        );
+        System.out.println("CACHE HIT SQL COUNT: " + queries);
     }
 
     // ========================================
@@ -260,10 +215,7 @@ class ProductCacheIntegrationTest {
 
         queryService.getById(product.id());
 
-        Long ttl = redisTemplate.getExpire(
-                cacheKey(product.id()),
-                TimeUnit.SECONDS
-        );
+        Long ttl = redisTemplate.getExpire(cacheKey(product.id()), TimeUnit.SECONDS);
 
         assertNotNull(ttl);
 
@@ -271,9 +223,7 @@ class ProductCacheIntegrationTest {
 
         assertTrue(ttl <= 300);
 
-        System.out.println(
-                "PRODUCT CACHE TTL: " + ttl + " seconds"
-        );
+        System.out.println("PRODUCT CACHE TTL: " + ttl + " seconds");
     }
 
     // ========================================
@@ -289,42 +239,26 @@ class ProductCacheIntegrationTest {
 
         assertTrue(cacheExists(product.id()));
 
-        assertEquals(
-                ORIGINAL_PRICE,
-                getCachedProduct(product.id()).price()
-        );
+        assertEquals(ORIGINAL_PRICE, getCachedProduct(product.id()).price());
 
-        productService.update(
-                product.id(),
-                updateRequest()
-        );
+        productService.update(product.id(), updateRequest());
 
         // Transaction committed, listener evicted cache.
         assertFalse(cacheExists(product.id()));
 
         statistics.clear();
 
-        ProductResponse updated =
-                queryService.getById(product.id());
+        ProductResponse updated = queryService.getById(product.id());
 
         long queries = sqlCount();
 
-        assertEquals(
-                UPDATED_PRICE,
-                updated.price()
-        );
+        assertEquals(UPDATED_PRICE, updated.price());
 
-        assertEquals(
-                "Samsung Galaxy S24 Updated",
-                updated.name()
-        );
+        assertEquals("Samsung Galaxy S24 Updated", updated.name());
 
         assertEquals(1L, queries);
 
-        assertEquals(
-                UPDATED_PRICE,
-                getCachedProduct(product.id()).price()
-        );
+        assertEquals(UPDATED_PRICE, getCachedProduct(product.id()).price());
     }
 
     // ========================================
@@ -338,27 +272,17 @@ class ProductCacheIntegrationTest {
 
         queryService.getById(product.id());
 
-        assertEquals(
-                Product.Status.ACTIVE,
-                getCachedProduct(product.id()).status()
-        );
+        assertEquals(Product.Status.ACTIVE, getCachedProduct(product.id()).status());
 
         productService.deactivate(product.id());
 
         assertFalse(cacheExists(product.id()));
 
-        ProductResponse response =
-                queryService.getById(product.id());
+        ProductResponse response = queryService.getById(product.id());
 
-        assertEquals(
-                Product.Status.INACTIVE,
-                response.status()
-        );
+        assertEquals(Product.Status.INACTIVE, response.status());
 
-        assertEquals(
-                Product.Status.INACTIVE,
-                getCachedProduct(product.id()).status()
-        );
+        assertEquals(Product.Status.INACTIVE, getCachedProduct(product.id()).status());
     }
 
     // ========================================
@@ -374,27 +298,17 @@ class ProductCacheIntegrationTest {
 
         queryService.getById(product.id());
 
-        assertEquals(
-                Product.Status.INACTIVE,
-                getCachedProduct(product.id()).status()
-        );
+        assertEquals(Product.Status.INACTIVE, getCachedProduct(product.id()).status());
 
         productService.activate(product.id());
 
         assertFalse(cacheExists(product.id()));
 
-        ProductResponse response =
-                queryService.getById(product.id());
+        ProductResponse response = queryService.getById(product.id());
 
-        assertEquals(
-                Product.Status.ACTIVE,
-                response.status()
-        );
+        assertEquals(Product.Status.ACTIVE, response.status());
 
-        assertEquals(
-                Product.Status.ACTIVE,
-                getCachedProduct(product.id()).status()
-        );
+        assertEquals(Product.Status.ACTIVE, getCachedProduct(product.id()).status());
     }
 
     // ========================================
@@ -406,26 +320,19 @@ class ProductCacheIntegrationTest {
 
         ProductResponse product = createProduct();
 
-        ProductResponse original =
-                queryService.getById(product.id());
+        ProductResponse original = queryService.getById(product.id());
 
         assertTrue(cacheExists(product.id()));
 
         transactionTemplate.executeWithoutResult(status -> {
 
-            productService.update(
-                    product.id(),
-                    updateRequest()
-            );
+            productService.update(product.id(), updateRequest());
 
             // DB update chưa commit.
             // Cache cũ vẫn phải tồn tại.
             assertTrue(cacheExists(product.id()));
 
-            assertEquals(
-                    ORIGINAL_PRICE,
-                    getCachedProduct(product.id()).price()
-            );
+            assertEquals(ORIGINAL_PRICE, getCachedProduct(product.id()).price());
 
             // Cố tình rollback toàn bộ transaction.
             status.setRollbackOnly();
@@ -434,27 +341,17 @@ class ProductCacheIntegrationTest {
         // AFTER_COMMIT listener không được thực thi.
         assertTrue(cacheExists(product.id()));
 
-        ProductResponse cached =
-                getCachedProduct(product.id());
+        ProductResponse cached = getCachedProduct(product.id());
 
         assertEquals(original, cached);
 
-        ProductResponse fromDatabase =
-                productService.getById(product.id());
+        ProductResponse fromDatabase = productService.getById(product.id());
 
-        assertEquals(
-                ORIGINAL_PRICE,
-                fromDatabase.price()
-        );
+        assertEquals(ORIGINAL_PRICE, fromDatabase.price());
 
-        assertEquals(
-                "Samsung Galaxy S24",
-                fromDatabase.name()
-        );
+        assertEquals("Samsung Galaxy S24", fromDatabase.name());
 
-        System.out.println(
-                "CACHE ROLLBACK TEST PASSED"
-        );
+        System.out.println("CACHE ROLLBACK TEST PASSED");
     }
 
     // ========================================
@@ -472,42 +369,24 @@ class ProductCacheIntegrationTest {
 
         transactionTemplate.executeWithoutResult(status -> {
 
-            productService.update(
-                    product.id(),
-                    updateRequest()
-            );
+            productService.update(product.id(), updateRequest());
 
             // ProductService.update() đã return
             // nhưng outer transaction chưa commit.
 
-            assertTrue(
-                    cacheExists(product.id()),
-                    "Cache must not be evicted before commit"
-            );
+            assertTrue(cacheExists(product.id()), "Cache must not be evicted before commit");
 
-            assertEquals(
-                    ORIGINAL_PRICE,
-                    getCachedProduct(product.id()).price()
-            );
+            assertEquals(ORIGINAL_PRICE, getCachedProduct(product.id()).price());
         });
 
         // Outer transaction đã commit.
-        assertFalse(
-                cacheExists(product.id()),
-                "Cache must be evicted after commit"
-        );
+        assertFalse(cacheExists(product.id()), "Cache must be evicted after commit");
 
-        ProductResponse updated =
-                queryService.getById(product.id());
+        ProductResponse updated = queryService.getById(product.id());
 
-        assertEquals(
-                UPDATED_PRICE,
-                updated.price()
-        );
+        assertEquals(UPDATED_PRICE, updated.price());
 
-        System.out.println(
-                "AFTER COMMIT INVALIDATION TEST PASSED"
-        );
+        System.out.println("AFTER COMMIT INVALIDATION TEST PASSED");
     }
 
     // ========================================
@@ -523,15 +402,9 @@ class ProductCacheIntegrationTest {
 
         statistics.clear();
 
-        BusinessException ex = assertThrows(
-                BusinessException.class,
-                () -> queryService.getById(productId)
-        );
+        BusinessException ex = assertThrows(BusinessException.class, () -> queryService.getById(productId));
 
-        assertEquals(
-                ErrorCode.PRODUCT_NOT_FOUND,
-                ex.getErrorCode()
-        );
+        assertEquals(ErrorCode.PRODUCT_NOT_FOUND, ex.getErrorCode());
 
         assertEquals(1L, sqlCount());
 
@@ -548,33 +421,22 @@ class ProductCacheIntegrationTest {
         ProductResponse product = createProduct();
 
         // Cố tình ghi JSON lỗi vào Redis.
-        redisTemplate.opsForValue().set(
-                cacheKey(product.id()),
-                "INVALID_JSON",
-                Duration.ofMinutes(5)
-        );
+        redisTemplate.opsForValue().set(cacheKey(product.id()), "INVALID_JSON", Duration.ofMinutes(5));
 
         statistics.clear();
 
-        ProductResponse response =
-                queryService.getById(product.id());
+        ProductResponse response = queryService.getById(product.id());
 
         long queries = sqlCount();
 
         assertEquals(product.id(), response.id());
 
-        assertEquals(
-                ORIGINAL_PRICE,
-                response.price()
-        );
+        assertEquals(ORIGINAL_PRICE, response.price());
 
         assertEquals(1L, queries);
 
         // Cache lỗi phải được thay thế bằng JSON hợp lệ.
-        assertEquals(
-                response,
-                getCachedProduct(product.id())
-        );
+        assertEquals(response, getCachedProduct(product.id()));
     }
 
     // ========================================
@@ -586,61 +448,35 @@ class ProductCacheIntegrationTest {
 
         ProductResponse product = createProduct();
 
-        ProductResponse fromDatabase =
-                productService.getById(product.id());
+        ProductResponse fromDatabase = productService.getById(product.id());
 
         // Cố tình tạo cache có giá và trạng thái cũ/sai.
-        ProductResponse staleProduct = new ProductResponse(
-                fromDatabase.id(),
-                fromDatabase.sku(),
-                fromDatabase.name(),
-                fromDatabase.description(),
-                new BigDecimal("1000000"),
-                Product.Status.INACTIVE,
-                fromDatabase.createdAt(),
-                fromDatabase.updatedAt()
-        );
+        ProductResponse staleProduct = new ProductResponse(fromDatabase.id(), fromDatabase.sku(), fromDatabase.name(), fromDatabase.description(), new BigDecimal("1000000"), Product.Status.INACTIVE, fromDatabase.createdAt(), fromDatabase.updatedAt());
 
         productCache.put(staleProduct);
 
         statistics.clear();
 
-        ProductResponse cachedResponse =
-                queryService.getById(product.id());
+        ProductResponse cachedResponse = queryService.getById(product.id());
 
-        assertEquals(
-                new BigDecimal("1000000"),
-                cachedResponse.price()
-        );
+        assertEquals(new BigDecimal("1000000"), cachedResponse.price());
 
-        assertEquals(
-                Product.Status.INACTIVE,
-                cachedResponse.status()
-        );
+        assertEquals(Product.Status.INACTIVE, cachedResponse.status());
 
         assertEquals(0L, sqlCount());
 
         // Business read phải bỏ qua Redis.
         statistics.clear();
 
-        ProductResponse businessResponse =
-                productService.getById(product.id());
+        ProductResponse businessResponse = productService.getById(product.id());
 
-        assertEquals(
-                ORIGINAL_PRICE,
-                businessResponse.price()
-        );
+        assertEquals(ORIGINAL_PRICE, businessResponse.price());
 
-        assertEquals(
-                Product.Status.ACTIVE,
-                businessResponse.status()
-        );
+        assertEquals(Product.Status.ACTIVE, businessResponse.status());
 
         assertEquals(1L, sqlCount());
 
-        System.out.println(
-                "BUSINESS READ BYPASS CACHE TEST PASSED"
-        );
+        System.out.println("BUSINESS READ BYPASS CACHE TEST PASSED");
     }
 
     // ========================================
@@ -669,8 +505,7 @@ class ProductCacheIntegrationTest {
             queryService.getById(productId);
         }
 
-        ProductResponse expected =
-                productService.getById(productId);
+        ProductResponse expected = productService.getById(productId);
 
         // ------------------------------------
         // WITHOUT CACHE
@@ -680,11 +515,7 @@ class ProductCacheIntegrationTest {
 
         assertFalse(cacheExists(productId));
 
-        BenchmarkResult withoutCache = benchmark(
-                requests,
-                expected,
-                () -> productService.getById(productId)
-        );
+        BenchmarkResult withoutCache = benchmark(requests, expected, () -> productService.getById(productId));
 
         // ------------------------------------
         // WITH CACHE - COLD START
@@ -694,11 +525,7 @@ class ProductCacheIntegrationTest {
 
         assertFalse(cacheExists(productId));
 
-        BenchmarkResult withCache = benchmark(
-                requests,
-                expected,
-                () -> queryService.getById(productId)
-        );
+        BenchmarkResult withCache = benchmark(requests, expected, () -> queryService.getById(productId));
 
         // ------------------------------------
         // WITH CACHE - WARM START
@@ -706,72 +533,58 @@ class ProductCacheIntegrationTest {
 
         assertTrue(cacheExists(productId));
 
-        BenchmarkResult warmCache = benchmark(
-                requests,
-                expected,
-                () -> queryService.getById(productId)
-        );
+        BenchmarkResult warmCache = benchmark(requests, expected, () -> queryService.getById(productId));
 
         // ------------------------------------
         // CALCULATE METRICS
         // ------------------------------------
 
-        long savedQueries =
-                withoutCache.sqlQueries()
-                        - withCache.sqlQueries();
+        long savedQueries = withoutCache.sqlQueries() - withCache.sqlQueries();
 
-        double queryReduction =
-                savedQueries * 100.0
-                        / withoutCache.sqlQueries();
+        double queryReduction = savedQueries * 100.0 / withoutCache.sqlQueries();
 
         // Trong workload này, mỗi Cache Miss
         // thực hiện đúng một SQL statement.
-        double hitRate =
-                (requests - withCache.sqlQueries())
-                        * 100.0 / requests;
+        double hitRate = (requests - withCache.sqlQueries()) * 100.0 / requests;
 
-        double speedup =
-                withoutCache.durationMs()
-                        / withCache.durationMs();
+        double speedup = withoutCache.durationMs() / withCache.durationMs();
 
-        double warmSpeedup =
-                withoutCache.durationMs()
-                        / warmCache.durationMs();
+        double warmSpeedup = withoutCache.durationMs() / warmCache.durationMs();
 
         // ------------------------------------
         // PRINT RESULTS
         // ------------------------------------
 
         System.out.println("""
-
+                
                 ============================================
                       PRODUCT CACHE PERFORMANCE TEST
                 ============================================
                 Requests per scenario : %d
                 Threads               : 1
                 Warm-up requests      : %d per strategy
-
+                
                 WITHOUT CACHE
                 --------------------------------------------
                 SQL queries           : %d
                 Duration              : %.2f ms
                 Average latency       : %.4f ms
                 Throughput            : %.2f req/s
-
+                
                 WITH CACHE - COLD START
                 --------------------------------------------
                 SQL queries           : %d
                 Duration              : %.2f ms
                 Average latency       : %.4f ms
                 Throughput            : %.2f req/s
-
+                
                 WITH CACHE - WARM START
                 --------------------------------------------
                 SQL queries           : %d
                 Duration              : %.2f ms
                 Average latency       : %.4f ms
                 Throughput            : %.2f req/s
-
+                
                 COMPARISON
                 --------------------------------------------
                 SQL queries saved     : %d
@@ -780,31 +593,15 @@ class ProductCacheIntegrationTest {
                 Cold cache speedup    : %.2fx
                 Warm cache speedup    : %.2fx
                 ============================================
-                """.formatted(
-                requests,
-                warmupRequests,
+                """.formatted(requests, warmupRequests,
 
-                withoutCache.sqlQueries(),
-                withoutCache.durationMs(),
-                withoutCache.averageLatency(),
-                withoutCache.throughput(),
+                withoutCache.sqlQueries(), withoutCache.durationMs(), withoutCache.averageLatency(), withoutCache.throughput(),
 
-                withCache.sqlQueries(),
-                withCache.durationMs(),
-                withCache.averageLatency(),
-                withCache.throughput(),
+                withCache.sqlQueries(), withCache.durationMs(), withCache.averageLatency(), withCache.throughput(),
 
-                warmCache.sqlQueries(),
-                warmCache.durationMs(),
-                warmCache.averageLatency(),
-                warmCache.throughput(),
+                warmCache.sqlQueries(), warmCache.durationMs(), warmCache.averageLatency(), warmCache.throughput(),
 
-                savedQueries,
-                queryReduction,
-                hitRate,
-                speedup,
-                warmSpeedup
-        ));
+                savedQueries, queryReduction, hitRate, speedup, warmSpeedup));
 
         // ------------------------------------
         // ASSERT CORRECTNESS
@@ -812,36 +609,20 @@ class ProductCacheIntegrationTest {
 
         assertAll(
 
-                () -> assertEquals(
-                        1000L,
-                        withoutCache.sqlQueries()
-                ),
+                () -> assertEquals(1000L, withoutCache.sqlQueries()),
 
-                () -> assertEquals(
-                        1L,
-                        withCache.sqlQueries()
-                ),
+                () -> assertEquals(1L, withCache.sqlQueries()),
 
-                () -> assertEquals(
-                        0L,
-                        warmCache.sqlQueries()
-                ),
+                () -> assertEquals(0L, warmCache.sqlQueries()),
 
-                () -> assertTrue(
-                        cacheExists(productId)
-                )
-        );
+                () -> assertTrue(cacheExists(productId)));
     }
 
     // ========================================
     // BENCHMARK HELPER
     // ========================================
 
-    private BenchmarkResult benchmark(
-            int requests,
-            ProductResponse expected,
-            Supplier<ProductResponse> action
-    ) {
+    private BenchmarkResult benchmark(int requests, ProductResponse expected, Supplier<ProductResponse> action) {
 
         statistics.clear();
 
@@ -849,30 +630,19 @@ class ProductCacheIntegrationTest {
 
         for (int i = 0; i < requests; i++) {
 
-            ProductResponse response =
-                    action.get();
+            ProductResponse response = action.get();
 
             assertEquals(expected, response);
         }
 
-        long elapsedNanos =
-                System.nanoTime() - startTime;
+        long elapsedNanos = System.nanoTime() - startTime;
 
-        double durationMs =
-                elapsedNanos / 1_000_000.0;
+        double durationMs = elapsedNanos / 1_000_000.0;
 
-        return new BenchmarkResult(
-                requests,
-                sqlCount(),
-                durationMs
-        );
+        return new BenchmarkResult(requests, sqlCount(), durationMs);
     }
 
-    private record BenchmarkResult(
-            int requests,
-            long sqlQueries,
-            double durationMs
-    ) {
+    private record BenchmarkResult(int requests, long sqlQueries, double durationMs) {
 
         double averageLatency() {
 
@@ -882,6 +652,377 @@ class ProductCacheIntegrationTest {
         double throughput() {
 
             return requests * 1000.0 / durationMs;
+        }
+    }
+
+    // ========================================
+// TC13 - CACHE STAMPEDE
+// ========================================
+
+    @Test
+    void shouldDemonstrateCacheStampede() throws Exception {
+
+        ProductResponse product = createProduct();
+
+        UUID productId = product.id();
+
+        int requests = 1000;
+        int threads = 50;
+
+        // Warm up Database and Redis connections.
+        ProductResponse expected = queryService.getById(productId);
+
+        // Simulate a hot key becoming unavailable.
+        productCache.evict(productId);
+
+        assertFalse(cacheExists(productId));
+
+        statistics.clear();
+
+        double durationMs = runCacheConcurrent(requests, threads, index -> {
+
+            ProductResponse response = queryService.getById(productId);
+
+            assertEquals(expected, response);
+        });
+
+        long queries = sqlCount();
+
+        long redundantQueries = queries - 1;
+
+        double amplification = queries;
+
+        System.out.println("""
+                
+                ============================================
+                        CACHE STAMPEDE TEST
+                ============================================
+                Requests              : %d
+                Threads               : %d
+                Unique products       : 1
+                Successful requests   : %d
+                SQL queries           : %d
+                Expected ideal SQL    : 1
+                Redundant SQL queries : %d
+                DB amplification      : %.2fx
+                Duration              : %.2f ms
+                Throughput            : %.2f req/s
+                Cache populated       : %s
+                ============================================
+                """.formatted(requests, threads, requests, queries, redundantQueries, amplification, durationMs, requests * 1000.0 / durationMs, cacheExists(productId)));
+
+        // All requests must return correct data.
+        // Exact query count depends on thread scheduling.
+        assertTrue(queries >= 1);
+        assertTrue(queries <= requests);
+
+        assertTrue(cacheExists(productId));
+    }
+
+// ========================================
+// TC14 - CACHE PENETRATION - SAME ID
+// ========================================
+
+    @Test
+    void shouldDemonstrateCachePenetration() {
+
+        UUID missingId = UUID.randomUUID();
+
+        testKeys.add(cacheKey(missingId));
+
+        int requests = 1000;
+
+        assertFalse(cacheExists(missingId));
+
+        statistics.clear();
+
+        long startTime = System.nanoTime();
+
+        int notFound = 0;
+
+        for (int i = 0; i < requests; i++) {
+
+            BusinessException ex = assertThrows(BusinessException.class, () -> queryService.getById(missingId));
+
+            assertEquals(ErrorCode.PRODUCT_NOT_FOUND, ex.getErrorCode());
+
+            notFound++;
+        }
+
+        double durationMs = (System.nanoTime() - startTime) / 1_000_000.0;
+
+        long queries = sqlCount();
+
+        System.out.println("""
+                
+                ============================================
+                        CACHE PENETRATION TEST
+                ============================================
+                Requests              : %d
+                Threads               : 1
+                Unique missing IDs    : 1
+                Product not found     : %d
+                SQL queries           : %d
+                Expected ideal SQL    : 1
+                Redundant SQL queries : %d
+                Cache populated       : %s
+                Duration              : %.2f ms
+                ============================================
+                """.formatted(requests, notFound, queries, queries - 1, cacheExists(missingId), durationMs));
+
+        assertEquals(requests, notFound);
+
+        assertEquals(requests, queries);
+
+        assertFalse(cacheExists(missingId));
+    }
+
+// ========================================
+// TC15 - CACHE PENETRATION - RANDOM IDs
+// ========================================
+
+    @Test
+    void shouldDemonstrateRandomIdPenetration() {
+
+        int requests = 100;
+
+        statistics.clear();
+
+        long startTime = System.nanoTime();
+
+        int notFound = 0;
+
+        for (int i = 0; i < requests; i++) {
+
+            UUID missingId = UUID.randomUUID();
+
+            testKeys.add(cacheKey(missingId));
+
+            BusinessException ex = assertThrows(BusinessException.class, () -> queryService.getById(missingId));
+
+            assertEquals(ErrorCode.PRODUCT_NOT_FOUND, ex.getErrorCode());
+
+            notFound++;
+        }
+
+        double durationMs = (System.nanoTime() - startTime) / 1_000_000.0;
+
+        long queries = sqlCount();
+
+        System.out.println("""
+                
+                ============================================
+                    RANDOM ID CACHE PENETRATION TEST
+                ============================================
+                Requests              : %d
+                Unique missing IDs    : %d
+                Product not found     : %d
+                SQL queries           : %d
+                Duration              : %.2f ms
+                ============================================
+                """.formatted(requests, requests, notFound, queries, durationMs));
+
+        assertEquals(requests, notFound);
+
+        assertEquals(requests, queries);
+    }
+
+// ========================================
+// TC16 - CACHE AVALANCHE
+// ========================================
+
+    @Test
+    void shouldDemonstrateCacheAvalanche() throws Exception {
+
+        int productCount = 30;
+
+        int requests = 1000;
+
+        int threads = 50;
+
+        List<ProductResponse> products = new ArrayList<>();
+
+        // ------------------------------------
+        // CREATE PRODUCTS AND WARM UP CACHE
+        // ------------------------------------
+
+        for (int i = 0; i < productCount; i++) {
+            ProductResponse created = createProduct();
+            ProductResponse cached = queryService.getById(created.id());
+            products.add(cached);
+
+            assertTrue(cacheExists(created.id()));
+        }
+
+        // ------------------------------------
+        // BEFORE EXPIRATION - WARM CACHE
+        // ------------------------------------
+
+        statistics.clear();
+
+        double warmDuration = runCacheConcurrent(requests, threads, index -> {
+
+            ProductResponse expected = products.get(index % productCount);
+
+            ProductResponse actual = queryService.getById(expected.id());
+
+            assertEquals(expected, actual);
+        });
+
+        long warmQueries = sqlCount();
+
+        assertEquals(0L, warmQueries);
+
+        // ------------------------------------
+        // SET SAME EXPIRATION TIME
+        // ------------------------------------
+
+        Instant expirationTime = Instant.now().plusSeconds(5);
+
+        for (ProductResponse product : products) {
+
+            // expireAt: Thiết lập thời gian hết hạn tương đối kể từ lúc thực hiện command.
+            Boolean result = redisTemplate.expireAt(cacheKey(product.id()), Date.from(expirationTime));
+
+            assertEquals(Boolean.TRUE, result);
+        }
+
+        // ------------------------------------
+        // WAIT UNTIL ALL CACHE KEYS EXPIRE
+        // ------------------------------------
+
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+
+        while (System.nanoTime() < deadline) {
+
+            boolean allExpired = products.stream().noneMatch(p -> cacheExists(p.id()));
+
+            if (allExpired) {
+
+                break;
+            }
+
+            Thread.sleep(50);
+        }
+
+        long expiredKeys = products.stream().filter(p -> !cacheExists(p.id())).count();
+
+        assertEquals(productCount, expiredKeys);
+
+        // ------------------------------------
+        // AFTER EXPIRATION - CACHE AVALANCHE
+        // ------------------------------------
+
+        statistics.clear();
+
+        double coldDuration = runCacheConcurrent(requests, threads, index -> {
+
+            ProductResponse expected = products.get(index % productCount);
+
+            ProductResponse actual = queryService.getById(expected.id());
+
+            assertEquals(expected, actual);
+        });
+
+        long coldQueries = sqlCount();
+
+        double slowdown = coldDuration / warmDuration;
+
+        System.out.println("""
+                
+                ============================================
+                        CACHE AVALANCHE TEST
+                ============================================
+                Unique products       : %d
+                Requests per scenario : %d
+                Threads               : %d
+                Expired cache keys    : %d
+                
+                BEFORE EXPIRATION
+                --------------------------------------------
+                SQL queries           : %d
+                Duration              : %.2f ms
+                Throughput            : %.2f req/s
+                
+                AFTER EXPIRATION
+                --------------------------------------------
+                SQL queries           : %d
+                Duration              : %.2f ms
+                Throughput            : %.2f req/s
+                
+                COMPARISON
+                --------------------------------------------
+                Additional SQL queries: %d
+                Minimum required SQL  : %d
+                Redundant SQL queries : %d
+                Slowdown              : %.2fx
+                ============================================
+                """.formatted(productCount, requests, threads, expiredKeys,
+
+                warmQueries, warmDuration, requests * 1000.0 / warmDuration,
+
+                coldQueries, coldDuration, requests * 1000.0 / coldDuration,
+
+                coldQueries - warmQueries, productCount, coldQueries - productCount, slowdown));
+
+        assertTrue(coldQueries >= productCount);
+
+        assertTrue(coldQueries <= requests);
+
+        for (ProductResponse product : products) {
+
+            assertTrue(cacheExists(product.id()));
+        }
+    }
+
+// ========================================
+// CONCURRENT TEST HELPER
+// ========================================
+
+    private double runCacheConcurrent(int requests, int threads, IntConsumer action) throws Exception {
+
+        ExecutorService executor = Executors.newFixedThreadPool(threads);
+
+        // ready: đảm bảo 50 worker threads đầu tiên đã được khởi động và đi đến điểm chờ
+        CountDownLatch ready = new CountDownLatch(threads);
+
+        // start: giải phóng chúng gần như cùng lúc
+        CountDownLatch start = new CountDownLatch(1);
+
+        List<Future<?>> futures = new ArrayList<>();
+
+        try {
+            for (int i = 0; i < requests; i++) {
+                final int index = i;
+                futures.add(executor.submit(() -> {
+                    ready.countDown();
+                    start.await();
+                    action.accept(index);
+                    return null;
+                }));
+            }
+
+            assertTrue(ready.await(10, TimeUnit.SECONDS), "Worker threads did not become ready");
+
+            long startTime = System.nanoTime();
+
+            start.countDown();
+
+            long deadline = startTime + TimeUnit.SECONDS.toNanos(120);
+
+            for (Future<?> future : futures) {
+                long remaining = deadline - System.nanoTime();
+                assertTrue(remaining > 0, "Concurrent test timed out");
+                future.get(remaining, TimeUnit.NANOSECONDS);
+            }
+
+            return (System.nanoTime() - startTime) / 1_000_000.0;
+
+        } finally {
+
+            start.countDown();
+            executor.shutdownNow();
+            assertTrue(executor.awaitTermination(10, TimeUnit.SECONDS), "Executor did not terminate");
         }
     }
 }

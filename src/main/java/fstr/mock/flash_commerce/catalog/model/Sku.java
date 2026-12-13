@@ -9,19 +9,13 @@ public record Sku(String value) {
 
     public Sku {
         if (value == null || value.isBlank()) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_PRODUCT_SKU
-            );
+            throw new BusinessException(ErrorCode.INVALID_PRODUCT_SKU);
         }
 
-        value = value.trim()
-                .toUpperCase(Locale.ROOT);
+        value = value.trim().toUpperCase(Locale.ROOT);
 
         if (!value.matches("[A-Z0-9_-]{3,50}")) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_PRODUCT_SKU,
-                    "SKU must contain 3-50 valid characters"
-            );
+            throw new BusinessException(ErrorCode.INVALID_PRODUCT_SKU, "SKU must contain 3-50 valid characters");
         }
     }
 

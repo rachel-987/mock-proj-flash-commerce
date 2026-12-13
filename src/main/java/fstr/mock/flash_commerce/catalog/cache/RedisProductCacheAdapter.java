@@ -20,13 +20,9 @@ import java.util.UUID;
 @Component
 public class RedisProductCacheAdapter implements ProductCache {
 
-    private static final Logger log =
-            LoggerFactory.getLogger(
-                    RedisProductCacheAdapter.class
-            );
+    private static final Logger log = LoggerFactory.getLogger(RedisProductCacheAdapter.class);
 
-    private static final String KEY_PREFIX =
-            "fc:catalog:product:v1:";
+    private static final String KEY_PREFIX = "fc:catalog:product:v1:";
 
     private final StringRedisTemplate redisTemplate;
 
@@ -34,13 +30,9 @@ public class RedisProductCacheAdapter implements ProductCache {
 
     private final Duration ttl;
 
-    public RedisProductCacheAdapter(
-            StringRedisTemplate redisTemplate,
-            JsonMapper jsonMapper,
+    public RedisProductCacheAdapter(StringRedisTemplate redisTemplate, JsonMapper jsonMapper,
 
-            @Value("${app.cache.product.ttl:5m}")
-            Duration ttl
-    ) {
+                                    @Value("${app.cache.product.ttl:5m}") Duration ttl) {
 
         this.redisTemplate = redisTemplate;
         this.jsonMapper = jsonMapper;
@@ -54,9 +46,7 @@ public class RedisProductCacheAdapter implements ProductCache {
 
         try {
 
-            String json = redisTemplate
-                    .opsForValue()
-                    .get(key);
+            String json = redisTemplate.opsForValue().get(key);
 
             if (json == null) {
 
@@ -65,14 +55,9 @@ public class RedisProductCacheAdapter implements ProductCache {
                 return Optional.empty();
             }
 
-            ProductResponse product =
-                    jsonMapper.readValue(
-                            json,
-                            ProductResponse.class
-                    );
+            ProductResponse product = jsonMapper.readValue(json, ProductResponse.class);
 
-            if (product == null
-                    || !productId.equals(product.id())) {
+            if (product == null || !productId.equals(product.id())) {
 
                 log.warn("Invalid cached product: {}", productId);
 
@@ -85,11 +70,7 @@ public class RedisProductCacheAdapter implements ProductCache {
 
         } catch (DataAccessException | JacksonException ex) {
 
-            log.warn(
-                    "Failed to read product cache: {}, reason={}",
-                    productId,
-                    ex.getMessage()
-            );
+            log.warn("Failed to read product cache: {}, reason={}", productId, ex.getMessage());
 
             return Optional.empty();
         }
@@ -102,27 +83,15 @@ public class RedisProductCacheAdapter implements ProductCache {
 
         try {
 
-            String json =
-                    jsonMapper.writeValueAsString(product);
+            String json = jsonMapper.writeValueAsString(product);
 
-            redisTemplate.opsForValue().set(
-                    key,
-                    json,
-                    ttl
-            );
+            redisTemplate.opsForValue().set(key, json, ttl);
 
-            log.debug(
-                    "Product cache populated: {}",
-                    product.id()
-            );
+            log.debug("Product cache populated: {}", product.id());
 
         } catch (DataAccessException | JacksonException ex) {
 
-            log.warn(
-                    "Failed to write product cache: {}, reason={}",
-                    product.id(),
-                    ex.getMessage()
-            );
+            log.warn("Failed to write product cache: {}, reason={}", product.id(), ex.getMessage());
         }
     }
 
@@ -135,18 +104,11 @@ public class RedisProductCacheAdapter implements ProductCache {
 
             redisTemplate.delete(key);
 
-            log.debug(
-                    "Product cache eviction requested: {}",
-                    productId
-            );
+            log.debug("Product cache eviction requested: {}", productId);
 
         } catch (DataAccessException ex) {
 
-            log.warn(
-                    "Failed to evict product cache: {}, reason={}",
-                    productId,
-                    ex.getMessage()
-            );
+            log.warn("Failed to evict product cache: {}, reason={}", productId, ex.getMessage());
         }
     }
 

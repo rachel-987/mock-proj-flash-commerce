@@ -40,20 +40,15 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class FlashSaleServiceTest {
 
-    private static final Instant NOW =
-            Instant.parse("2026-12-20T04:00:00Z");
+    private static final Instant NOW = Instant.parse("2026-12-20T04:00:00Z");
 
-    private static final Instant START =
-            NOW.plusSeconds(3600);
+    private static final Instant START = NOW.plusSeconds(3600);
 
-    private static final Instant END =
-            START.plusSeconds(3600);
+    private static final Instant END = START.plusSeconds(3600);
 
-    private static final BigDecimal ORIGINAL_PRICE =
-            new BigDecimal("18000000");
+    private static final BigDecimal ORIGINAL_PRICE = new BigDecimal("18000000");
 
-    private static final BigDecimal SALE_PRICE =
-            new BigDecimal("12000000");
+    private static final BigDecimal SALE_PRICE = new BigDecimal("12000000");
 
     @Mock
     private FlashSaleRepository repository;
@@ -79,27 +74,9 @@ class FlashSaleServiceTest {
 
         service = createServiceAt(NOW);
 
-        request = new CreateFlashSaleRequest(
-                productId,
-                "Samsung Super Flash Sale",
-                SALE_PRICE,
-                50,
-                1,
-                START,
-                END
-        );
+        request = new CreateFlashSaleRequest(productId, "Samsung Super Flash Sale", SALE_PRICE, 50, 1, START, END);
 
-        flashSale = FlashSale.create(
-                productId,
-                request.name(),
-                Money.of(ORIGINAL_PRICE),
-                Money.of(SALE_PRICE),
-                50,
-                1,
-                START,
-                END,
-                NOW
-        );
+        flashSale = FlashSale.create(productId, request.name(), Money.of(ORIGINAL_PRICE), Money.of(SALE_PRICE), 50, 1, START, END, NOW);
     }
 
     // ================================
@@ -115,60 +92,39 @@ class FlashSaleServiceTest {
 
         mockSaveFlashSale();
 
-        FlashSaleResponse response =
-                service.create(request);
+        FlashSaleResponse response = service.create(request);
 
         assertNotNull(response.id());
 
         assertEquals(productId, response.productId());
 
-        assertEquals(
-                ORIGINAL_PRICE,
-                response.originalPrice()
-        );
+        assertEquals(ORIGINAL_PRICE, response.originalPrice());
 
-        assertEquals(
-                SALE_PRICE,
-                response.salePrice()
-        );
+        assertEquals(SALE_PRICE, response.salePrice());
 
         assertEquals(50, response.totalQuantity());
 
         assertEquals(50, response.availableQuantity());
 
-        assertEquals(
-                FlashSale.Status.DRAFT,
-                response.status()
-        );
+        assertEquals(FlashSale.Status.DRAFT, response.status());
 
         assertFalse(response.active());
 
         verify(productService).getById(productId);
 
-        verify(inventoryService)
-                .getByProductId(productId);
+        verify(inventoryService).getByProductId(productId);
 
-        verify(repository)
-                .save(any(FlashSale.class));
+        verify(repository).save(any(FlashSale.class));
     }
 
     @Test
     void shouldRejectCreateWhenProductNotFound() {
 
-        when(productService.getById(productId))
-                .thenThrow(new BusinessException(
-                        ErrorCode.PRODUCT_NOT_FOUND
-                ));
+        when(productService.getById(productId)).thenThrow(new BusinessException(ErrorCode.PRODUCT_NOT_FOUND));
 
-        BusinessException ex = assertThrows(
-                BusinessException.class,
-                () -> service.create(request)
-        );
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.create(request));
 
-        assertEquals(
-                ErrorCode.PRODUCT_NOT_FOUND,
-                ex.getErrorCode()
-        );
+        assertEquals(ErrorCode.PRODUCT_NOT_FOUND, ex.getErrorCode());
 
         verifyNoInteractions(inventoryService);
 
@@ -180,15 +136,9 @@ class FlashSaleServiceTest {
 
         mockProduct(Product.Status.INACTIVE);
 
-        BusinessException ex = assertThrows(
-                BusinessException.class,
-                () -> service.create(request)
-        );
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.create(request));
 
-        assertEquals(
-                ErrorCode.FLASH_SALE_PRODUCT_INACTIVE,
-                ex.getErrorCode()
-        );
+        assertEquals(ErrorCode.FLASH_SALE_PRODUCT_INACTIVE, ex.getErrorCode());
 
         verifyNoInteractions(inventoryService);
 
@@ -200,20 +150,11 @@ class FlashSaleServiceTest {
 
         mockProduct(Product.Status.ACTIVE);
 
-        when(inventoryService.getByProductId(productId))
-                .thenThrow(new BusinessException(
-                        ErrorCode.INVENTORY_NOT_FOUND
-                ));
+        when(inventoryService.getByProductId(productId)).thenThrow(new BusinessException(ErrorCode.INVENTORY_NOT_FOUND));
 
-        BusinessException ex = assertThrows(
-                BusinessException.class,
-                () -> service.create(request)
-        );
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.create(request));
 
-        assertEquals(
-                ErrorCode.INVENTORY_NOT_FOUND,
-                ex.getErrorCode()
-        );
+        assertEquals(ErrorCode.INVENTORY_NOT_FOUND, ex.getErrorCode());
 
         verifyNoInteractions(repository);
     }
@@ -225,29 +166,13 @@ class FlashSaleServiceTest {
 
         mockInventory();
 
-        CreateFlashSaleRequest invalidRequest =
-                new CreateFlashSaleRequest(
-                        productId,
-                        "Invalid Price",
-                        new BigDecimal("20000000"),
-                        50,
-                        1,
-                        START,
-                        END
-                );
+        CreateFlashSaleRequest invalidRequest = new CreateFlashSaleRequest(productId, "Invalid Price", new BigDecimal("20000000"), 50, 1, START, END);
 
-        BusinessException ex = assertThrows(
-                BusinessException.class,
-                () -> service.create(invalidRequest)
-        );
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.create(invalidRequest));
 
-        assertEquals(
-                ErrorCode.INVALID_FLASH_SALE_PRICE,
-                ex.getErrorCode()
-        );
+        assertEquals(ErrorCode.INVALID_FLASH_SALE_PRICE, ex.getErrorCode());
 
-        verify(repository, never())
-                .save(any(FlashSale.class));
+        verify(repository, never()).save(any(FlashSale.class));
     }
 
     // ================================
@@ -259,23 +184,15 @@ class FlashSaleServiceTest {
 
         mockFindFlashSale();
 
-        FlashSaleResponse response =
-                service.getById(flashSale.getId());
+        FlashSaleResponse response = service.getById(flashSale.getId());
 
-        assertEquals(
-                flashSale.getId(),
-                response.id()
-        );
+        assertEquals(flashSale.getId(), response.id());
 
         assertEquals(productId, response.productId());
 
-        assertEquals(
-                FlashSale.Status.DRAFT,
-                response.status()
-        );
+        assertEquals(FlashSale.Status.DRAFT, response.status());
 
-        verify(repository)
-                .findById(flashSale.getId());
+        verify(repository).findById(flashSale.getId());
     }
 
     @Test
@@ -283,18 +200,11 @@ class FlashSaleServiceTest {
 
         UUID id = UUID.randomUUID();
 
-        when(repository.findById(id))
-                .thenReturn(Optional.empty());
+        when(repository.findById(id)).thenReturn(Optional.empty());
 
-        BusinessException ex = assertThrows(
-                BusinessException.class,
-                () -> service.getById(id)
-        );
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.getById(id));
 
-        assertEquals(
-                ErrorCode.FLASH_SALE_NOT_FOUND,
-                ex.getErrorCode()
-        );
+        assertEquals(ErrorCode.FLASH_SALE_NOT_FOUND, ex.getErrorCode());
     }
 
     @Test
@@ -302,29 +212,17 @@ class FlashSaleServiceTest {
 
         PageQuery query = new PageQuery(0, 20);
 
-        PageResult<FlashSale> result =
-                new PageResult<>(
-                        List.of(flashSale),
-                        0,
-                        20,
-                        1,
-                        1
-                );
+        PageResult<FlashSale> result = new PageResult<>(List.of(flashSale), 0, 20, 1, 1);
 
-        when(repository.findAll(query))
-                .thenReturn(result);
+        when(repository.findAll(query)).thenReturn(result);
 
-        PageResult<FlashSaleResponse> response =
-                service.findAll(query);
+        PageResult<FlashSaleResponse> response = service.findAll(query);
 
         assertEquals(1, response.content().size());
 
         assertEquals(1, response.totalElements());
 
-        assertEquals(
-                flashSale.getId(),
-                response.content().getFirst().id()
-        );
+        assertEquals(flashSale.getId(), response.content().getFirst().id());
 
         verify(repository).findAll(query);
     }
@@ -344,18 +242,13 @@ class FlashSaleServiceTest {
 
         mockSaveFlashSale();
 
-        FlashSaleResponse response =
-                service.publish(flashSale.getId());
+        FlashSaleResponse response = service.publish(flashSale.getId());
 
-        assertEquals(
-                FlashSale.Status.PUBLISHED,
-                response.status()
-        );
+        assertEquals(FlashSale.Status.PUBLISHED, response.status());
 
         assertFalse(response.active());
 
-        verify(repository)
-                .findByIdForUpdate(flashSale.getId());
+        verify(repository).findByIdForUpdate(flashSale.getId());
 
         verify(repository).save(flashSale);
     }
@@ -371,18 +264,11 @@ class FlashSaleServiceTest {
 
         mockInventory();
 
-        BusinessException ex = assertThrows(
-                BusinessException.class,
-                () -> service.publish(flashSale.getId())
-        );
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.publish(flashSale.getId()));
 
-        assertEquals(
-                ErrorCode.INVALID_FLASH_SALE_STATE,
-                ex.getErrorCode()
-        );
+        assertEquals(ErrorCode.INVALID_FLASH_SALE_STATE, ex.getErrorCode());
 
-        verify(repository, never())
-                .save(any(FlashSale.class));
+        verify(repository, never()).save(any(FlashSale.class));
     }
 
     // ================================
@@ -396,13 +282,9 @@ class FlashSaleServiceTest {
 
         mockSaveFlashSale();
 
-        FlashSaleResponse response =
-                service.cancel(flashSale.getId());
+        FlashSaleResponse response = service.cancel(flashSale.getId());
 
-        assertEquals(
-                FlashSale.Status.CANCELLED,
-                response.status()
-        );
+        assertEquals(FlashSale.Status.CANCELLED, response.status());
 
         assertFalse(response.active());
 
@@ -420,18 +302,11 @@ class FlashSaleServiceTest {
 
         mockFindFlashSaleForUpdate();
 
-        BusinessException ex = assertThrows(
-                BusinessException.class,
-                () -> service.end(flashSale.getId())
-        );
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.end(flashSale.getId()));
 
-        assertEquals(
-                ErrorCode.INVALID_FLASH_SALE_TIME,
-                ex.getErrorCode()
-        );
+        assertEquals(ErrorCode.INVALID_FLASH_SALE_TIME, ex.getErrorCode());
 
-        verify(repository, never())
-                .save(any(FlashSale.class));
+        verify(repository, never()).save(any(FlashSale.class));
     }
 
     @Test
@@ -445,13 +320,9 @@ class FlashSaleServiceTest {
 
         mockSaveFlashSale();
 
-        FlashSaleResponse response =
-                service.end(flashSale.getId());
+        FlashSaleResponse response = service.end(flashSale.getId());
 
-        assertEquals(
-                FlashSale.Status.ENDED,
-                response.status()
-        );
+        assertEquals(FlashSale.Status.ENDED, response.status());
 
         assertFalse(response.active());
 
@@ -462,75 +333,39 @@ class FlashSaleServiceTest {
     // HELPERS
     // ================================
 
-    private FlashSaleService createServiceAt(
-            Instant instant
-    ) {
+    private FlashSaleService createServiceAt(Instant instant) {
 
-        Clock clock = Clock.fixed(
-                instant,
-                ZoneOffset.UTC
-        );
+        Clock clock = Clock.fixed(instant, ZoneOffset.UTC);
 
-        return new FlashSaleService(
-                repository,
-                productService,
-                inventoryService,
-                clock
-        );
+        return new FlashSaleService(repository, productService, inventoryService, clock);
     }
 
     private void mockProduct(Product.Status status) {
 
-        ProductResponse product = new ProductResponse(
-                productId,
-                "SS-S24-256GB",
-                "Samsung Galaxy S24",
-                "Flash Sale Product",
-                ORIGINAL_PRICE,
-                status,
-                NOW,
-                NOW
-        );
+        ProductResponse product = new ProductResponse(productId, "SS-S24-256GB", "Samsung Galaxy S24", "Flash Sale Product", ORIGINAL_PRICE, status, NOW, NOW);
 
-        when(productService.getById(productId))
-                .thenReturn(product);
+        when(productService.getById(productId)).thenReturn(product);
     }
 
     private void mockInventory() {
 
-        InventoryResponse inventory =
-                new InventoryResponse(
-                        UUID.randomUUID(),
-                        productId,
-                        100,
-                        0,
-                        100,
-                        NOW,
-                        NOW
-                );
+        InventoryResponse inventory = new InventoryResponse(UUID.randomUUID(), productId, 100, 0, 100, NOW, NOW);
 
-        when(inventoryService.getByProductId(productId))
-                .thenReturn(inventory);
+        when(inventoryService.getByProductId(productId)).thenReturn(inventory);
     }
 
     private void mockFindFlashSale() {
 
-        when(repository.findById(flashSale.getId()))
-                .thenReturn(Optional.of(flashSale));
+        when(repository.findById(flashSale.getId())).thenReturn(Optional.of(flashSale));
     }
 
     private void mockFindFlashSaleForUpdate() {
 
-        when(repository.findByIdForUpdate(
-                flashSale.getId()
-        )).thenReturn(Optional.of(flashSale));
+        when(repository.findByIdForUpdate(flashSale.getId())).thenReturn(Optional.of(flashSale));
     }
 
     private void mockSaveFlashSale() {
 
-        when(repository.save(any(FlashSale.class)))
-                .thenAnswer(invocation ->
-                        invocation.getArgument(0)
-                );
+        when(repository.save(any(FlashSale.class))).thenAnswer(invocation -> invocation.getArgument(0));
     }
 }

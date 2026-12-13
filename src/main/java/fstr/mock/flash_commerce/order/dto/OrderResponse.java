@@ -10,59 +10,42 @@ public record OrderResponse(
 
         UUID id,
 
-        UUID customerId,
-        UUID flashSaleId,
-        UUID productId,
+        UUID customerId, UUID flashSaleId, UUID productId,
 
         String idempotencyKey,
 
         long quantity,
 
-        BigDecimal unitPrice,
-        BigDecimal totalAmount,
+        BigDecimal unitPrice, BigDecimal totalAmount,
 
         Order.Status status,
 
-        Instant expiresAt,
-        Instant paidAt,
+        Instant expiresAt, Instant paidAt,
 
-        boolean expired,
-        boolean canPay,
+        boolean expired, boolean canPay,
 
-        Instant createdAt,
-        Instant updatedAt
+        Instant createdAt, Instant updatedAt
 
 ) {
 
-    public static OrderResponse from(
-            Order order,
-            Instant now
-    ) {
+    public static OrderResponse from(Order order, Instant now) {
 
-        return new OrderResponse(
-                order.getId(),
+        return new OrderResponse(order.getId(),
 
-                order.getCustomerId(),
-                order.getFlashSaleId(),
-                order.getProductId(),
+                order.getCustomerId(), order.getFlashSaleId(), order.getProductId(),
 
                 order.getIdempotencyKey(),
 
                 order.getQuantity(),
 
-                order.getUnitPrice().amount(),
-                order.getTotalAmount().amount(),
+                order.getUnitPrice().amount(), order.getTotalAmount().amount(),
 
                 order.getStatus(),
 
-                order.getExpiresAt(),
-                order.getPaidAt(),
+                order.getExpiresAt(), order.getPaidAt(),
 
-                order.isExpired(now),
-                order.canPay(now),
+                order.isExpired(now), order.canPay(now),
 
-                order.getCreatedAt(),
-                order.getUpdatedAt()
-        );
+                order.getCreatedAt(), order.getUpdatedAt());
     }
 }

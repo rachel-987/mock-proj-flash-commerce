@@ -54,9 +54,7 @@ public class FlashSale extends BaseEntity {
         super(id, createdAt, updatedAt);
 
         if (productId == null || status == null) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_FLASH_SALE_STATE
-            );
+            throw new BusinessException(ErrorCode.INVALID_FLASH_SALE_STATE);
         }
 
         validateName(name);
@@ -65,12 +63,7 @@ public class FlashSale extends BaseEntity {
 
         validateTime(startAt, endAt);
 
-        validateQuantityState(
-                totalQuantity,
-                reservedQuantity,
-                soldQuantity,
-                maxPerCustomer
-        );
+        validateQuantityState(totalQuantity, reservedQuantity, soldQuantity, maxPerCustomer);
 
         this.productId = productId;
         this.name = name.trim();
@@ -102,9 +95,7 @@ public class FlashSale extends BaseEntity {
             Instant now
     ) {
         if (startAt == null || !startAt.isAfter(now)) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_FLASH_SALE_TIME
-            );
+            throw new BusinessException(ErrorCode.INVALID_FLASH_SALE_TIME);
         }
 
         return new FlashSale(
@@ -162,15 +153,11 @@ public class FlashSale extends BaseEntity {
     public void publish(Instant now) {
 
         if (status != Status.DRAFT) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_FLASH_SALE_STATE
-            );
+            throw new BusinessException(ErrorCode.INVALID_FLASH_SALE_STATE);
         }
 
         if (!now.isBefore(startAt)) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_FLASH_SALE_TIME
-            );
+            throw new BusinessException(ErrorCode.INVALID_FLASH_SALE_TIME);
         }
 
         markUpdated(now);
@@ -180,24 +167,17 @@ public class FlashSale extends BaseEntity {
 
     public void cancel(Instant now) {
 
-        if (status != Status.DRAFT
-                && status != Status.PUBLISHED) {
+        if (status != Status.DRAFT && status != Status.PUBLISHED) {
 
-            throw new BusinessException(
-                    ErrorCode.INVALID_FLASH_SALE_STATE
-            );
+            throw new BusinessException(ErrorCode.INVALID_FLASH_SALE_STATE);
         }
 
         if (!now.isBefore(startAt)) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_FLASH_SALE_TIME
-            );
+            throw new BusinessException(ErrorCode.INVALID_FLASH_SALE_TIME);
         }
 
         if (reservedQuantity > 0 || soldQuantity > 0) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_FLASH_SALE_STATE
-            );
+            throw new BusinessException(ErrorCode.INVALID_FLASH_SALE_STATE);
         }
 
         markUpdated(now);
@@ -208,15 +188,11 @@ public class FlashSale extends BaseEntity {
     public void end(Instant now) {
 
         if (status != Status.PUBLISHED) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_FLASH_SALE_STATE
-            );
+            throw new BusinessException(ErrorCode.INVALID_FLASH_SALE_STATE);
         }
 
         if (now.isBefore(endAt)) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_FLASH_SALE_TIME
-            );
+            throw new BusinessException(ErrorCode.INVALID_FLASH_SALE_TIME);
         }
 
         markUpdated(now);
@@ -226,9 +202,7 @@ public class FlashSale extends BaseEntity {
 
     public boolean isActive(Instant now) {
 
-        return status == Status.PUBLISHED
-                && !now.isBefore(startAt)
-                && now.isBefore(endAt);
+        return status == Status.PUBLISHED && !now.isBefore(startAt) && now.isBefore(endAt);
     }
 
     public void reserve(long quantity, Instant now) {
@@ -236,21 +210,15 @@ public class FlashSale extends BaseEntity {
         validateQuantity(quantity);
 
         if (!isActive(now)) {
-            throw new BusinessException(
-                    ErrorCode.FLASH_SALE_NOT_ACTIVE
-            );
+            throw new BusinessException(ErrorCode.FLASH_SALE_NOT_ACTIVE);
         }
 
         if (quantity > maxPerCustomer) {
-            throw new BusinessException(
-                    ErrorCode.FLASH_SALE_LIMIT_EXCEEDED
-            );
+            throw new BusinessException(ErrorCode.FLASH_SALE_LIMIT_EXCEEDED);
         }
 
         if (quantity > getAvailableQuantity()) {
-            throw new BusinessException(
-                    ErrorCode.FLASH_SALE_INSUFFICIENT_QUANTITY
-            );
+            throw new BusinessException(ErrorCode.FLASH_SALE_INSUFFICIENT_QUANTITY);
         }
 
         markUpdated(now);
@@ -263,9 +231,7 @@ public class FlashSale extends BaseEntity {
         validateQuantity(quantity);
 
         if (quantity > reservedQuantity) {
-            throw new BusinessException(
-                    ErrorCode.FLASH_SALE_INSUFFICIENT_RESERVED
-            );
+            throw new BusinessException(ErrorCode.FLASH_SALE_INSUFFICIENT_RESERVED);
         }
 
         markUpdated(now);
@@ -278,9 +244,7 @@ public class FlashSale extends BaseEntity {
         validateQuantity(quantity);
 
         if (quantity > reservedQuantity) {
-            throw new BusinessException(
-                    ErrorCode.FLASH_SALE_INSUFFICIENT_RESERVED
-            );
+            throw new BusinessException(ErrorCode.FLASH_SALE_INSUFFICIENT_RESERVED);
         }
 
         markUpdated(now);
@@ -291,20 +255,13 @@ public class FlashSale extends BaseEntity {
 
     private static void validateName(String name) {
 
-        if (name == null
-                || name.isBlank()
-                || name.trim().length() > 255) {
+        if (name == null || name.isBlank() || name.trim().length() > 255) {
 
-            throw new BusinessException(
-                    ErrorCode.INVALID_FLASH_SALE_NAME
-            );
+            throw new BusinessException(ErrorCode.INVALID_FLASH_SALE_NAME);
         }
     }
 
-    private static void validatePrice(
-            Money originalPrice,
-            Money salePrice
-    ) {
+    private static void validatePrice(Money originalPrice, Money salePrice) {
         if (originalPrice == null
                 || salePrice == null
                 || !originalPrice.isPositive()
@@ -312,41 +269,25 @@ public class FlashSale extends BaseEntity {
                 || salePrice.amount()
                 .compareTo(originalPrice.amount()) >= 0) {
 
-            throw new BusinessException(
-                    ErrorCode.INVALID_FLASH_SALE_PRICE
-            );
+            throw new BusinessException(ErrorCode.INVALID_FLASH_SALE_PRICE);
         }
     }
 
-    private static void validateTime(
-            Instant startAt,
-            Instant endAt
-    ) {
-        if (startAt == null
-                || endAt == null
-                || !endAt.isAfter(startAt)) {
+    private static void validateTime(Instant startAt, Instant endAt) {
+        if (startAt == null || endAt == null || !endAt.isAfter(startAt)) {
 
-            throw new BusinessException(
-                    ErrorCode.INVALID_FLASH_SALE_TIME
-            );
+            throw new BusinessException(ErrorCode.INVALID_FLASH_SALE_TIME);
         }
     }
 
     private static void validateQuantity(long quantity) {
 
         if (quantity <= 0) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_FLASH_SALE_QUANTITY
-            );
+            throw new BusinessException(ErrorCode.INVALID_FLASH_SALE_QUANTITY);
         }
     }
 
-    private static void validateQuantityState(
-            long totalQuantity,
-            long reservedQuantity,
-            long soldQuantity,
-            long maxPerCustomer
-    ) {
+    private static void validateQuantityState(long totalQuantity, long reservedQuantity, long soldQuantity, long maxPerCustomer) {
         if (totalQuantity <= 0
                 || reservedQuantity < 0
                 || soldQuantity < 0
@@ -355,16 +296,12 @@ public class FlashSale extends BaseEntity {
                 || maxPerCustomer <= 0
                 || maxPerCustomer > totalQuantity) {
 
-            throw new BusinessException(
-                    ErrorCode.INVALID_FLASH_SALE_QUANTITY
-            );
+            throw new BusinessException(ErrorCode.INVALID_FLASH_SALE_QUANTITY);
         }
     }
 
     public long getAvailableQuantity() {
-        return totalQuantity
-                - reservedQuantity
-                - soldQuantity;
+        return totalQuantity - reservedQuantity - soldQuantity;
     }
 
     public UUID getProductId() {

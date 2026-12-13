@@ -15,37 +15,22 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class FlashSaleTest {
 
-    private static final Instant NOW =
-            Instant.parse("2026-12-20T04:00:00Z");
+    private static final Instant NOW = Instant.parse("2026-12-20T04:00:00Z");
 
-    private static final Instant START =
-            NOW.plusSeconds(3600);
+    private static final Instant START = NOW.plusSeconds(3600);
 
-    private static final Instant END =
-            START.plusSeconds(3600);
+    private static final Instant END = START.plusSeconds(3600);
 
-    private static final Money ORIGINAL_PRICE =
-            Money.of(new BigDecimal("18000000"));
+    private static final Money ORIGINAL_PRICE = Money.of(new BigDecimal("18000000"));
 
-    private static final Money SALE_PRICE =
-            Money.of(new BigDecimal("12000000"));
+    private static final Money SALE_PRICE = Money.of(new BigDecimal("12000000"));
 
     private FlashSale flashSale;
 
     @BeforeEach
     void setUp() {
 
-        flashSale = FlashSale.create(
-                UUID.randomUUID(),
-                "Samsung Flash Sale",
-                ORIGINAL_PRICE,
-                SALE_PRICE,
-                50,
-                10,
-                START,
-                END,
-                NOW
-        );
+        flashSale = FlashSale.create(UUID.randomUUID(), "Samsung Flash Sale", ORIGINAL_PRICE, SALE_PRICE, 50, 10, START, END, NOW);
     }
 
     @Test
@@ -53,10 +38,7 @@ class FlashSaleTest {
 
         assertNotNull(flashSale.getId());
 
-        assertEquals(
-                FlashSale.Status.DRAFT,
-                flashSale.getStatus()
-        );
+        assertEquals(FlashSale.Status.DRAFT, flashSale.getStatus());
 
         assertEquals(50, flashSale.getTotalQuantity());
         assertEquals(0, flashSale.getReservedQuantity());
@@ -67,44 +49,15 @@ class FlashSaleTest {
     @Test
     void shouldRejectInvalidSalePrice() {
 
-        BusinessException ex = assertThrows(
-                BusinessException.class,
-                () -> FlashSale.create(
-                        UUID.randomUUID(),
-                        "Invalid Price",
-                        ORIGINAL_PRICE,
-                        ORIGINAL_PRICE,
-                        50,
-                        10,
-                        START,
-                        END,
-                        NOW
-                )
-        );
+        BusinessException ex = assertThrows(BusinessException.class, () -> FlashSale.create(UUID.randomUUID(), "Invalid Price", ORIGINAL_PRICE, ORIGINAL_PRICE, 50, 10, START, END, NOW));
 
-        assertEquals(
-                ErrorCode.INVALID_FLASH_SALE_PRICE,
-                ex.getErrorCode()
-        );
+        assertEquals(ErrorCode.INVALID_FLASH_SALE_PRICE, ex.getErrorCode());
     }
 
     @Test
     void shouldRejectInvalidTimeRange() {
 
-        assertThrows(
-                BusinessException.class,
-                () -> FlashSale.create(
-                        UUID.randomUUID(),
-                        "Invalid Time",
-                        ORIGINAL_PRICE,
-                        SALE_PRICE,
-                        50,
-                        10,
-                        START,
-                        START,
-                        NOW
-                )
-        );
+        assertThrows(BusinessException.class, () -> FlashSale.create(UUID.randomUUID(), "Invalid Time", ORIGINAL_PRICE, SALE_PRICE, 50, 10, START, START, NOW));
     }
 
     @Test
@@ -112,10 +65,7 @@ class FlashSaleTest {
 
         flashSale.publish(NOW);
 
-        assertEquals(
-                FlashSale.Status.PUBLISHED,
-                flashSale.getStatus()
-        );
+        assertEquals(FlashSale.Status.PUBLISHED, flashSale.getStatus());
     }
 
     @Test
@@ -123,10 +73,7 @@ class FlashSaleTest {
 
         flashSale.publish(NOW);
 
-        assertThrows(
-                BusinessException.class,
-                () -> flashSale.publish(NOW)
-        );
+        assertThrows(BusinessException.class, () -> flashSale.publish(NOW));
     }
 
     @Test
@@ -140,9 +87,7 @@ class FlashSaleTest {
 
         flashSale.publish(NOW);
 
-        assertFalse(
-                flashSale.isActive(START.minusSeconds(1))
-        );
+        assertFalse(flashSale.isActive(START.minusSeconds(1)));
     }
 
     @Test
@@ -178,15 +123,9 @@ class FlashSaleTest {
 
         flashSale.publish(NOW);
 
-        BusinessException ex = assertThrows(
-                BusinessException.class,
-                () -> flashSale.reserve(1, NOW)
-        );
+        BusinessException ex = assertThrows(BusinessException.class, () -> flashSale.reserve(1, NOW));
 
-        assertEquals(
-                ErrorCode.FLASH_SALE_NOT_ACTIVE,
-                ex.getErrorCode()
-        );
+        assertEquals(ErrorCode.FLASH_SALE_NOT_ACTIVE, ex.getErrorCode());
     }
 
     @Test
@@ -194,15 +133,9 @@ class FlashSaleTest {
 
         flashSale.publish(NOW);
 
-        BusinessException ex = assertThrows(
-                BusinessException.class,
-                () -> flashSale.reserve(11, START)
-        );
+        BusinessException ex = assertThrows(BusinessException.class, () -> flashSale.reserve(11, START));
 
-        assertEquals(
-                ErrorCode.FLASH_SALE_LIMIT_EXCEEDED,
-                ex.getErrorCode()
-        );
+        assertEquals(ErrorCode.FLASH_SALE_LIMIT_EXCEEDED, ex.getErrorCode());
     }
 
     @Test
@@ -214,15 +147,9 @@ class FlashSaleTest {
             flashSale.reserve(10, START);
         }
 
-        BusinessException ex = assertThrows(
-                BusinessException.class,
-                () -> flashSale.reserve(1, START)
-        );
+        BusinessException ex = assertThrows(BusinessException.class, () -> flashSale.reserve(1, START));
 
-        assertEquals(
-                ErrorCode.FLASH_SALE_INSUFFICIENT_QUANTITY,
-                ex.getErrorCode()
-        );
+        assertEquals(ErrorCode.FLASH_SALE_INSUFFICIENT_QUANTITY, ex.getErrorCode());
     }
 
     @Test
@@ -263,10 +190,7 @@ class FlashSaleTest {
 
         flashSale.confirm(5, END.plusSeconds(60));
 
-        assertEquals(
-                FlashSale.Status.ENDED,
-                flashSale.getStatus()
-        );
+        assertEquals(FlashSale.Status.ENDED, flashSale.getStatus());
 
         assertEquals(5, flashSale.getSoldQuantity());
         assertEquals(0, flashSale.getReservedQuantity());
@@ -277,10 +201,7 @@ class FlashSaleTest {
 
         flashSale.publish(NOW);
 
-        assertThrows(
-                BusinessException.class,
-                () -> flashSale.confirm(1, START)
-        );
+        assertThrows(BusinessException.class, () -> flashSale.confirm(1, START));
     }
 
     @Test
@@ -288,10 +209,7 @@ class FlashSaleTest {
 
         flashSale.cancel(NOW);
 
-        assertEquals(
-                FlashSale.Status.CANCELLED,
-                flashSale.getStatus()
-        );
+        assertEquals(FlashSale.Status.CANCELLED, flashSale.getStatus());
 
         assertFalse(flashSale.isActive(START));
     }
@@ -301,10 +219,7 @@ class FlashSaleTest {
 
         flashSale.cancel(NOW);
 
-        assertThrows(
-                BusinessException.class,
-                () -> flashSale.publish(NOW)
-        );
+        assertThrows(BusinessException.class, () -> flashSale.publish(NOW));
     }
 
     @Test
@@ -314,10 +229,7 @@ class FlashSaleTest {
 
         flashSale.end(END);
 
-        assertEquals(
-                FlashSale.Status.ENDED,
-                flashSale.getStatus()
-        );
+        assertEquals(FlashSale.Status.ENDED, flashSale.getStatus());
     }
 
     @Test
@@ -325,9 +237,6 @@ class FlashSaleTest {
 
         flashSale.publish(NOW);
 
-        assertThrows(
-                BusinessException.class,
-                () -> flashSale.end(START)
-        );
+        assertThrows(BusinessException.class, () -> flashSale.end(START));
     }
 }

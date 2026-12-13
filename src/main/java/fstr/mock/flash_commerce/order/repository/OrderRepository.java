@@ -15,27 +15,15 @@ public interface OrderRepository {
 
     Optional<Order> findByIdForUpdate(UUID id);
 
-    Optional<Order> findByCustomerIdAndIdempotencyKey(
-            UUID customerId,
-            String idempotencyKey
-    );
+    Optional<Order> findByCustomerIdAndIdempotencyKey(UUID customerId, String idempotencyKey);
 
     PageResult<Order> findAll(PageQuery query);
 
-    PageResult<Order> findByCustomerId(
-            UUID customerId,
-            PageQuery query
-    );
+    PageResult<Order> findByCustomerId(UUID customerId, PageQuery query);
 
-    long sumPurchasedQuantity(
-            UUID customerId,
-            UUID flashSaleId
-    );
+    long sumPurchasedQuantity(UUID customerId, UUID flashSaleId);
 
-    List<UUID> findExpiredOrderIds(
-            Instant now,
-            int limit
-    );
+    List<UUID> findExpiredOrderIds(Instant now, int limit);
 
     Order save(Order order);
 }

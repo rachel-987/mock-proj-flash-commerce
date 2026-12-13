@@ -27,8 +27,7 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class RedisProductCacheAdapterTest {
 
-    private static final Duration TTL =
-            Duration.ofMinutes(5);
+    private static final Duration TTL = Duration.ofMinutes(5);
 
     @Mock
     private StringRedisTemplate redisTemplate;
@@ -49,17 +48,11 @@ class RedisProductCacheAdapterTest {
 
         jsonMapper = JsonMapper.builder().build();
 
-        adapter = new RedisProductCacheAdapter(
-                redisTemplate,
-                jsonMapper,
-                TTL
-        );
+        adapter = new RedisProductCacheAdapter(redisTemplate, jsonMapper, TTL);
 
         UUID productId = UUID.randomUUID();
 
-        Instant now = Instant.parse(
-                "2026-12-20T04:00:00Z"
-        );
+        Instant now = Instant.parse("2026-12-20T04:00:00Z");
 
         product = new ProductResponse(
                 productId,
@@ -82,17 +75,13 @@ class RedisProductCacheAdapterTest {
     @Test
     void shouldDeserializeCachedProduct() {
 
-        String json =
-                jsonMapper.writeValueAsString(product);
+        String json = jsonMapper.writeValueAsString(product);
 
-        when(redisTemplate.opsForValue())
-                .thenReturn(valueOperations);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
 
-        when(valueOperations.get(key))
-                .thenReturn(json);
+        when(valueOperations.get(key)).thenReturn(json);
 
-        ProductResponse response =
-                adapter.get(product.id()).orElseThrow();
+        ProductResponse response = adapter.get(product.id()).orElseThrow();
 
         assertEquals(product, response);
     }
@@ -104,15 +93,11 @@ class RedisProductCacheAdapterTest {
     @Test
     void shouldReturnEmptyWhenKeyNotFound() {
 
-        when(redisTemplate.opsForValue())
-                .thenReturn(valueOperations);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
 
-        when(valueOperations.get(key))
-                .thenReturn(null);
+        when(valueOperations.get(key)).thenReturn(null);
 
-        assertTrue(
-                adapter.get(product.id()).isEmpty()
-        );
+        assertTrue(adapter.get(product.id()).isEmpty());
     }
 
     // ========================================
@@ -122,19 +107,11 @@ class RedisProductCacheAdapterTest {
     @Test
     void shouldReturnEmptyWhenRedisReadFails() {
 
-        when(redisTemplate.opsForValue())
-                .thenReturn(valueOperations);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
 
-        when(valueOperations.get(key))
-                .thenThrow(
-                        new RedisConnectionFailureException(
-                                "Redis unavailable"
-                        )
-                );
+        when(valueOperations.get(key)).thenThrow(new RedisConnectionFailureException("Redis unavailable"));
 
-        assertTrue(
-                adapter.get(product.id()).isEmpty()
-        );
+        assertTrue(adapter.get(product.id()).isEmpty());
     }
 
     // ========================================
@@ -144,15 +121,11 @@ class RedisProductCacheAdapterTest {
     @Test
     void shouldReturnEmptyWhenCachedJsonInvalid() {
 
-        when(redisTemplate.opsForValue())
-                .thenReturn(valueOperations);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
 
-        when(valueOperations.get(key))
-                .thenReturn("invalid-json");
+        when(valueOperations.get(key)).thenReturn("invalid-json");
 
-        assertTrue(
-                adapter.get(product.id()).isEmpty()
-        );
+        assertTrue(adapter.get(product.id()).isEmpty());
     }
 
     // ========================================
@@ -162,8 +135,7 @@ class RedisProductCacheAdapterTest {
     @Test
     void shouldStoreProductWithExpiration() {
 
-        when(redisTemplate.opsForValue())
-                .thenReturn(valueOperations);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
 
         adapter.put(product);
 
@@ -181,22 +153,11 @@ class RedisProductCacheAdapterTest {
     @Test
     void shouldNotThrowWhenRedisWriteFails() {
 
-        when(redisTemplate.opsForValue())
-                .thenReturn(valueOperations);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
 
-        doThrow(
-                new RedisConnectionFailureException(
-                        "Redis unavailable"
-                )
-        ).when(valueOperations).set(
-                eq(key),
-                anyString(),
-                eq(TTL)
-        );
+        doThrow(new RedisConnectionFailureException("Redis unavailable")).when(valueOperations).set(eq(key), anyString(), eq(TTL));
 
-        assertDoesNotThrow(
-                () -> adapter.put(product)
-        );
+        assertDoesNotThrow(() -> adapter.put(product));
     }
 
     // ========================================
@@ -218,15 +179,8 @@ class RedisProductCacheAdapterTest {
     @Test
     void shouldNotThrowWhenRedisEvictionFails() {
 
-        when(redisTemplate.delete(key))
-                .thenThrow(
-                        new RedisConnectionFailureException(
-                                "Redis unavailable"
-                        )
-                );
+        when(redisTemplate.delete(key)).thenThrow(new RedisConnectionFailureException("Redis unavailable"));
 
-        assertDoesNotThrow(
-                () -> adapter.evict(product.id())
-        );
+        assertDoesNotThrow(() -> adapter.evict(product.id()));
     }
 }

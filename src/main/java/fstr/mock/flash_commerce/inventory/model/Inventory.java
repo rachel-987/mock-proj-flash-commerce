@@ -40,11 +40,7 @@ public class Inventory extends BaseEntity {
         this.version = version;
     }
 
-    public static Inventory create(
-            UUID productId,
-            long initialStock,
-            Instant now
-    ) {
+    public static Inventory create(UUID productId, long initialStock, Instant now) {
         return new Inventory(
                 UUID.randomUUID(),
                 productId,
@@ -85,10 +81,7 @@ public class Inventory extends BaseEntity {
         try {
             newTotalStock = Math.addExact(totalStock, quantity);
         } catch (ArithmeticException ex) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_STOCK_QUANTITY,
-                    "Stock quantity exceeds maximum value"
-            );
+            throw new BusinessException(ErrorCode.INVALID_STOCK_QUANTITY, "Stock quantity exceeds maximum value");
         }
 
         markUpdated(now);
@@ -101,9 +94,7 @@ public class Inventory extends BaseEntity {
         validateQuantity(quantity);
 
         if (quantity > getAvailableStock()) {
-            throw new BusinessException(
-                    ErrorCode.INSUFFICIENT_STOCK
-            );
+            throw new BusinessException(ErrorCode.INSUFFICIENT_STOCK);
         }
 
         markUpdated(now);
@@ -116,9 +107,7 @@ public class Inventory extends BaseEntity {
         validateQuantity(quantity);
 
         if (quantity > reservedStock) {
-            throw new BusinessException(
-                    ErrorCode.INSUFFICIENT_RESERVED_STOCK
-            );
+            throw new BusinessException(ErrorCode.INSUFFICIENT_RESERVED_STOCK);
         }
 
         markUpdated(now);
@@ -131,9 +120,7 @@ public class Inventory extends BaseEntity {
         validateQuantity(quantity);
 
         if (quantity > reservedStock) {
-            throw new BusinessException(
-                    ErrorCode.INSUFFICIENT_RESERVED_STOCK
-            );
+            throw new BusinessException(ErrorCode.INSUFFICIENT_RESERVED_STOCK);
         }
 
         markUpdated(now);
@@ -145,23 +132,15 @@ public class Inventory extends BaseEntity {
     private static void validateQuantity(long quantity) {
 
         if (quantity <= 0) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_STOCK_QUANTITY
-            );
+            throw new BusinessException(ErrorCode.INVALID_STOCK_QUANTITY);
         }
     }
 
-    private static void validateStockState(
-            long totalStock,
-            long reservedStock
+    private static void validateStockState(long totalStock, long reservedStock
     ) {
-        if (totalStock < 0
-                || reservedStock < 0
-                || reservedStock > totalStock) {
+        if (totalStock < 0 || reservedStock < 0 || reservedStock > totalStock) {
 
-            throw new BusinessException(
-                    ErrorCode.INVALID_INVENTORY_STATE
-            );
+            throw new BusinessException(ErrorCode.INVALID_INVENTORY_STATE);
         }
     }
 

@@ -1,4 +1,3 @@
-
 package fstr.mock.flash_commerce.catalog.integration;
 
 import fstr.mock.flash_commerce.catalog.dto.CreateProductRequest;
@@ -45,19 +44,13 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-@SpringBootTest(properties = {
-        "app.scheduling.enabled=false",
-        "spring.jpa.show-sql=false",
-        "logging.level.org.hibernate.SQL=OFF"
-})
+@SpringBootTest(properties = {"app.scheduling.enabled=false", "spring.jpa.show-sql=false", "logging.level.org.hibernate.SQL=OFF"})
 @Import(SpringCacheIntegrationTest.CacheTestConfig.class)
 class SpringCacheIntegrationTest {
 
-    private static final String CACHE_NAME =
-            "lab-products";
+    private static final String CACHE_NAME = "lab-products";
 
-    private static final String PREFIX =
-            "fc:lab:spring-cache:";
+    private static final String PREFIX = "fc:lab:spring-cache:";
 
     @Autowired
     private ProductService productService;
@@ -71,8 +64,7 @@ class SpringCacheIntegrationTest {
     @Autowired
     private CacheManager labCacheManager;
 
-    private final List<String> testKeys =
-            new ArrayList<>();
+    private final List<String> testKeys = new ArrayList<>();
 
     // ========================================
     // TEST CONFIGURATION
@@ -83,60 +75,29 @@ class SpringCacheIntegrationTest {
     static class CacheTestConfig {
 
         @Bean
-        CacheManager labCacheManager(
-                RedisConnectionFactory connectionFactory
-        ) {
+        CacheManager labCacheManager(RedisConnectionFactory connectionFactory) {
 
-            JacksonJsonRedisSerializer<ProductResponse>
-                    serializer =
-                    new JacksonJsonRedisSerializer<>(
-                            ProductResponse.class
-                    );
+            JacksonJsonRedisSerializer<ProductResponse> serializer = new JacksonJsonRedisSerializer<>(ProductResponse.class);
 
-            RedisCacheConfiguration config =
-                    RedisCacheConfiguration
-                            .defaultCacheConfig()
+            RedisCacheConfiguration config = RedisCacheConfiguration.defaultCacheConfig()
 
-                            .entryTtl(
-                                    Duration.ofMinutes(5)
-                            )
+                    .entryTtl(Duration.ofMinutes(5))
 
-                            .disableCachingNullValues()
+                    .disableCachingNullValues()
 
-                            .computePrefixWith(
-                                    cacheName ->
-                                            PREFIX
-                                                    + cacheName
-                                                    + ":"
-                            )
+                    .computePrefixWith(cacheName -> PREFIX + cacheName + ":")
 
-                            .serializeValuesWith(
-                                    RedisSerializationContext
-                                            .SerializationPair
-                                            .fromSerializer(
-                                                    serializer
-                                            )
-                            );
+                    .serializeValuesWith(RedisSerializationContext.SerializationPair.fromSerializer(serializer));
 
-            RedisCacheWriter cacheWriter = RedisCacheWriter.create(
-                    connectionFactory,
-                    writer -> writer.immediateWrites()
-            );
+            RedisCacheWriter cacheWriter = RedisCacheWriter.create(connectionFactory, writer -> writer.immediateWrites());
 
-            return RedisCacheManager
-                    .builder(cacheWriter)
-                    .cacheDefaults(config)
-                    .build();
+            return RedisCacheManager.builder(cacheWriter).cacheDefaults(config).build();
         }
 
         @Bean
-        DemoProductCacheService demoProductCacheService(
-                ProductService productService
-        ) {
+        DemoProductCacheService demoProductCacheService(ProductService productService) {
 
-            return new DemoProductCacheService(
-                    productService
-            );
+            return new DemoProductCacheService(productService);
         }
     }
 
@@ -149,21 +110,14 @@ class SpringCacheIntegrationTest {
         private final ProductService productService;
 
         // AtomicInteger: đếm số lần target method thực sự được thực thi.
-        private final AtomicInteger executions =
-                new AtomicInteger();
+        private final AtomicInteger executions = new AtomicInteger();
 
-        DemoProductCacheService(
-                ProductService productService
-        ) {
+        DemoProductCacheService(ProductService productService) {
 
             this.productService = productService;
         }
 
-        @Cacheable(
-                cacheNames = CACHE_NAME,
-                cacheManager = "labCacheManager",
-                key = "#p0.toString()"
-        )
+        @Cacheable(cacheNames = CACHE_NAME, cacheManager = "labCacheManager", key = "#p0.toString()")
         public ProductResponse getById(UUID id) {
 
             executions.incrementAndGet();
@@ -171,11 +125,7 @@ class SpringCacheIntegrationTest {
             return productService.getById(id);
         }
 
-        @CachePut(
-                cacheNames = CACHE_NAME,
-                cacheManager = "labCacheManager",
-                key = "#p0.toString()"
-        )
+        @CachePut(cacheNames = CACHE_NAME, cacheManager = "labCacheManager", key = "#p0.toString()")
         public ProductResponse refresh(UUID id) {
 
             executions.incrementAndGet();
@@ -183,11 +133,7 @@ class SpringCacheIntegrationTest {
             return productService.getById(id);
         }
 
-        @CacheEvict(
-                cacheNames = CACHE_NAME,
-                cacheManager = "labCacheManager",
-                key = "#p0.toString()"
-        )
+        @CacheEvict(cacheNames = CACHE_NAME, cacheManager = "labCacheManager", key = "#p0.toString()")
         public void evict(UUID id) {
         }
 
@@ -228,15 +174,7 @@ class SpringCacheIntegrationTest {
 
     private ProductResponse createProduct() {
 
-        ProductResponse product =
-                productService.create(
-                        new CreateProductRequest(
-                                "TEST-" + UUID.randomUUID(),
-                                "Samsung Galaxy S24",
-                                "Spring Cache test",
-                                new BigDecimal("18000000")
-                        )
-                );
+        ProductResponse product = productService.create(new CreateProductRequest("TEST-" + UUID.randomUUID(), "Samsung Galaxy S24", "Spring Cache test", new BigDecimal("18000000")));
 
         testKeys.add(cacheKey(product.id()));
 
@@ -250,9 +188,7 @@ class SpringCacheIntegrationTest {
 
     private boolean cacheExists(UUID id) {
 
-        return Boolean.TRUE.equals(
-                redisTemplate.hasKey(cacheKey(id))
-        );
+        return Boolean.TRUE.equals(redisTemplate.hasKey(cacheKey(id)));
     }
 
     // ========================================
@@ -266,29 +202,21 @@ class SpringCacheIntegrationTest {
 
         assertFalse(cacheExists(product.id()));
 
-        ProductResponse response =
-                demoService.getById(product.id());
+        ProductResponse response = demoService.getById(product.id());
 
         assertEquals(product.id(), response.id());
 
-        assertEquals(
-                1,
-                demoService.executionCount()
-        );
+        assertEquals(1, demoService.executionCount());
 
         assertTrue(cacheExists(product.id()));
 
-        String json = redisTemplate
-                .opsForValue()
-                .get(cacheKey(product.id()));
+        String json = redisTemplate.opsForValue().get(cacheKey(product.id()));
 
         assertNotNull(json);
 
         assertTrue(json.contains("Samsung Galaxy S24"));
 
-        System.out.println(
-                "SPRING CACHE JSON: " + json
-        );
+        System.out.println("SPRING CACHE JSON: " + json);
     }
 
     // ========================================
@@ -300,21 +228,16 @@ class SpringCacheIntegrationTest {
 
         ProductResponse product = createProduct();
 
-        ProductResponse first =
-                demoService.getById(product.id());
+        ProductResponse first = demoService.getById(product.id());
 
         for (int i = 0; i < 100; i++) {
 
-            ProductResponse response =
-                    demoService.getById(product.id());
+            ProductResponse response = demoService.getById(product.id());
 
             assertEquals(first, response);
         }
 
-        assertEquals(
-                1,
-                demoService.executionCount()
-        );
+        assertEquals(1, demoService.executionCount());
 
         System.out.println("""
                 
@@ -326,9 +249,7 @@ class SpringCacheIntegrationTest {
                 Cache hits       : 100
                 Cache misses     : 1
                 ========================================
-                """.formatted(
-                demoService.executionCount()
-        ));
+                """.formatted(demoService.executionCount()));
     }
 
     // ========================================
@@ -346,10 +267,7 @@ class SpringCacheIntegrationTest {
 
         demoService.refresh(product.id());
 
-        assertEquals(
-                3,
-                demoService.executionCount()
-        );
+        assertEquals(3, demoService.executionCount());
 
         assertTrue(cacheExists(product.id()));
     }
@@ -373,10 +291,7 @@ class SpringCacheIntegrationTest {
 
         demoService.getById(product.id());
 
-        assertEquals(
-                2,
-                demoService.executionCount()
-        );
+        assertEquals(2, demoService.executionCount());
 
         assertTrue(cacheExists(product.id()));
     }
@@ -392,15 +307,10 @@ class SpringCacheIntegrationTest {
 
         for (int i = 0; i < 100; i++) {
 
-            demoService.internalCall(
-                    product.id()
-            );
+            demoService.internalCall(product.id());
         }
 
-        assertEquals(
-                100,
-                demoService.executionCount()
-        );
+        assertEquals(100, demoService.executionCount());
 
         assertFalse(cacheExists(product.id()));
 
@@ -413,10 +323,7 @@ class SpringCacheIntegrationTest {
                 Method executions: %d
                 Cache populated  : %s
                 ========================================
-                """.formatted(
-                demoService.executionCount(),
-                cacheExists(product.id())
-        ));
+                """.formatted(demoService.executionCount(), cacheExists(product.id())));
     }
 
     // ========================================
@@ -432,15 +339,10 @@ class SpringCacheIntegrationTest {
 
         for (int i = 0; i < 100; i++) {
 
-            demoService.getById(
-                    product.id()
-            );
+            demoService.getById(product.id());
         }
 
-        assertEquals(
-                1,
-                demoService.executionCount()
-        );
+        assertEquals(1, demoService.executionCount());
 
         assertTrue(cacheExists(product.id()));
 
@@ -454,11 +356,7 @@ class SpringCacheIntegrationTest {
                 Total calls      : 100
                 Method executions: %d
                 ========================================
-                """.formatted(
-                AopUtils.isAopProxy(demoService),
-                demoService.getClass().getName(),
-                demoService.executionCount()
-        ));
+                """.formatted(AopUtils.isAopProxy(demoService), demoService.getClass().getName(), demoService.executionCount()));
     }
 
     // ========================================
@@ -472,22 +370,13 @@ class SpringCacheIntegrationTest {
 
         testKeys.add(cacheKey(missingId));
 
-        BusinessException ex = assertThrows(
-                BusinessException.class,
-                () -> demoService.getById(missingId)
-        );
+        BusinessException ex = assertThrows(BusinessException.class, () -> demoService.getById(missingId));
 
-        assertEquals(
-                ErrorCode.PRODUCT_NOT_FOUND,
-                ex.getErrorCode()
-        );
+        assertEquals(ErrorCode.PRODUCT_NOT_FOUND, ex.getErrorCode());
 
         assertFalse(cacheExists(missingId));
 
-        assertEquals(
-                1,
-                demoService.executionCount()
-        );
+        assertEquals(1, demoService.executionCount());
     }
 
     // ========================================
@@ -501,23 +390,14 @@ class SpringCacheIntegrationTest {
 
         demoService.getById(product.id());
 
-        Long ttl = redisTemplate.getExpire(
-                cacheKey(product.id()),
-                TimeUnit.SECONDS
-        );
+        Long ttl = redisTemplate.getExpire(cacheKey(product.id()), TimeUnit.SECONDS);
 
         assertNotNull(ttl);
         assertTrue(ttl > 0);
         assertTrue(ttl <= 300);
 
-        assertNotNull(
-                labCacheManager.getCache(CACHE_NAME)
-        );
+        assertNotNull(labCacheManager.getCache(CACHE_NAME));
 
-        System.out.println(
-                "SPRING CACHE TTL: "
-                        + ttl
-                        + " seconds"
-        );
+        System.out.println("SPRING CACHE TTL: " + ttl + " seconds");
     }
 }

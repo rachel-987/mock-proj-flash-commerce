@@ -58,9 +58,7 @@ public enum ErrorCode {
 
     FLASH_SALE_LIMIT_EXCEEDED("Flash sale purchase limit exceeded"),
 
-    FLASH_SALE_PRODUCT_INACTIVE(
-            "Product is inactive"
-    ),
+    FLASH_SALE_PRODUCT_INACTIVE("Product is inactive"),
 
     ORDER_NOT_FOUND("Order not found"),
 
@@ -76,7 +74,8 @@ public enum ErrorCode {
 
     ORDER_IDEMPOTENCY_CONFLICT("Idempotency key conflict"),
 
-    ORDER_EXPIRED("Order payment expired"),;
+    ORDER_EXPIRED("Order payment expired"),
+    ;
     private final String message;
 
     ErrorCode(String message) {

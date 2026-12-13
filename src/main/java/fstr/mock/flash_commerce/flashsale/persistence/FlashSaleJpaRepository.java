@@ -10,8 +10,7 @@ import org.springframework.data.repository.query.Param;
 import java.util.Optional;
 import java.util.UUID;
 
-public interface FlashSaleJpaRepository
-        extends JpaRepository<FlashSaleJpaEntity, UUID> {
+public interface FlashSaleJpaRepository extends JpaRepository<FlashSaleJpaEntity, UUID> {
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
@@ -19,7 +18,5 @@ public interface FlashSaleJpaRepository
             FROM FlashSaleJpaEntity f
             WHERE f.id = :id
             """)
-    Optional<FlashSaleJpaEntity> findByIdForUpdate(
-            @Param("id") UUID id
-    );
+    Optional<FlashSaleJpaEntity> findByIdForUpdate(@Param("id") UUID id);
 }

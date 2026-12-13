@@ -67,12 +67,9 @@ public class OrderService {
         this.clock = clock;
         this.paymentTimeout = paymentTimeout;
 
-        this.transactionTemplate =
-                new TransactionTemplate(transactionManager);
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
 
-        this.transactionTemplate.setIsolationLevel(
-                TransactionDefinition.ISOLATION_READ_COMMITTED
-        );
+        this.transactionTemplate.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
 
     // ================================
@@ -80,35 +77,21 @@ public class OrderService {
     // ================================
 
     @Transactional(propagation = Propagation.NEVER)
-    public OrderResponse create(
-            CreateOrderRequest request,
-            String idempotencyKey
-    ) {
+    public OrderResponse create(CreateOrderRequest request, String idempotencyKey) {
 
         validateRequest(request, idempotencyKey);
 
         try {
 
-            return transactionTemplate.execute(
-                    status -> createInTransaction(
-                            request,
-                            idempotencyKey
-                    )
-            );
+            return transactionTemplate.execute(status -> createInTransaction(request, idempotencyKey));
 
         } catch (DuplicateOrderKeyException ex) {
 
             return transactionTemplate.execute(status -> {
 
-                Order existingOrder = findExistingOrder(
-                        request.customerId(),
-                        idempotencyKey
-                ).orElseThrow(() -> ex);
+                Order existingOrder = findExistingOrder(request.customerId(), idempotencyKey).orElseThrow(() -> ex);
 
-                return resolveExistingOrder(
-                        existingOrder,
-                        request
-                );
+                return resolveExistingOrder(existingOrder, request);
             });
         }
     }
@@ -130,10 +113,7 @@ public class OrderService {
 
         releaseReservation(order);
 
-        return OrderResponse.from(
-                repository.save(order),
-                now
-        );
+        return OrderResponse.from(repository.save(order), now);
     }
 
     @Transactional
@@ -143,8 +123,7 @@ public class OrderService {
 
         Instant now = clock.instant();
 
-        if (order.getStatus()
-                != Order.Status.PENDING_PAYMENT) {
+        if (order.getStatus() != Order.Status.PENDING_PAYMENT) {
 
             return false;
         }
@@ -163,76 +142,47 @@ public class OrderService {
         return true;
     }
 
-    private OrderResponse createInTransaction(
-            CreateOrderRequest request,
-            String idempotencyKey
-    ) {
+    private OrderResponse createInTransaction(CreateOrderRequest request, String idempotencyKey) {
 
         // 1. Fast path: existing order
 
-        Optional<Order> existingOrder = findExistingOrder(
-                request.customerId(),
-                idempotencyKey
-        );
+        Optional<Order> existingOrder = findExistingOrder(request.customerId(), idempotencyKey);
 
         if (existingOrder.isPresent()) {
 
-            return resolveExistingOrder(
-                    existingOrder.get(),
-                    request
-            );
+            return resolveExistingOrder(existingOrder.get(), request);
         }
 
         // 2. Lock Flash Sale Campaign
 
-        FlashSaleResponse flashSale =
-                flashSaleService.getByIdForUpdate(
-                        request.flashSaleId()
-                );
+        FlashSaleResponse flashSale = flashSaleService.getByIdForUpdate(request.flashSaleId());
 
         // 3. Recheck Idempotency after acquiring lock
 
-        existingOrder = findExistingOrder(
-                request.customerId(),
-                idempotencyKey
-        );
+        existingOrder = findExistingOrder(request.customerId(), idempotencyKey);
 
         if (existingOrder.isPresent()) {
 
-            return resolveExistingOrder(
-                    existingOrder.get(),
-                    request
-            );
+            return resolveExistingOrder(existingOrder.get(), request);
         }
 
         // 4. Validate Flash Sale
 
         if (!flashSale.active()) {
-            throw new BusinessException(
-                    ErrorCode.FLASH_SALE_NOT_ACTIVE
-            );
+            throw new BusinessException(ErrorCode.FLASH_SALE_NOT_ACTIVE);
         }
 
         // 5. Validate customer purchase limit
 
-        validateCustomerPurchaseLimit(
-                request,
-                flashSale
-        );
+        validateCustomerPurchaseLimit(request, flashSale);
 
         // 6. Reserve Flash Sale quantity
 
-        flashSaleService.reserve(
-                flashSale.id(),
-                request.quantity()
-        );
+        flashSaleService.reserve(flashSale.id(), request.quantity());
 
         // 7. Reserve actual inventory
 
-        inventoryService.reserve(
-                flashSale.productId(),
-                request.quantity()
-        );
+        inventoryService.reserve(flashSale.productId(), request.quantity());
 
         // 8. Create Order Aggregate
 
@@ -262,97 +212,55 @@ public class OrderService {
 
     public OrderResponse getById(UUID id) {
 
-        return OrderResponse.from(
-                findOrder(id),
-                clock.instant()
-        );
+        return OrderResponse.from(findOrder(id), clock.instant());
     }
 
-    public PageResult<OrderResponse> findAll(
-            PageQuery query
-    ) {
+    public PageResult<OrderResponse> findAll(PageQuery query) {
 
-        return toResponsePage(
-                repository.findAll(query)
-        );
+        return toResponsePage(repository.findAll(query));
     }
 
-    public PageResult<OrderResponse> findByCustomerId(
-            UUID customerId,
-            PageQuery query
-    ) {
+    public PageResult<OrderResponse> findByCustomerId(UUID customerId, PageQuery query) {
 
-        return toResponsePage(
-                repository.findByCustomerId(
-                        customerId,
-                        query
-                )
-        );
+        return toResponsePage(repository.findByCustomerId(customerId, query));
     }
 
     public List<UUID> findExpiredOrderIds(int limit) {
 
-        return repository.findExpiredOrderIds(
-                clock.instant(),
-                limit
-        );
+        return repository.findExpiredOrderIds(clock.instant(), limit);
     }
 
     // ================================
     // VALIDATION
     // ================================
 
-    private void validateRequest(
-            CreateOrderRequest request,
-            String idempotencyKey
-    ) {
+    private void validateRequest(CreateOrderRequest request, String idempotencyKey) {
 
-        if (request == null
-                || request.customerId() == null
-                || request.flashSaleId() == null) {
+        if (request == null || request.customerId() == null || request.flashSaleId() == null) {
 
-            throw new BusinessException(
-                    ErrorCode.INVALID_REQUEST
-            );
+            throw new BusinessException(ErrorCode.INVALID_REQUEST);
         }
 
         if (request.quantity() <= 0) {
 
-            throw new BusinessException(
-                    ErrorCode.INVALID_ORDER_QUANTITY
-            );
+            throw new BusinessException(ErrorCode.INVALID_ORDER_QUANTITY);
         }
 
-        if (idempotencyKey == null
-                || idempotencyKey.isBlank()
-                || idempotencyKey.length() > 100) {
+        if (idempotencyKey == null || idempotencyKey.isBlank() || idempotencyKey.length() > 100) {
 
-            throw new BusinessException(
-                    ErrorCode.INVALID_ORDER_IDEMPOTENCY_KEY
-            );
+            throw new BusinessException(ErrorCode.INVALID_ORDER_IDEMPOTENCY_KEY);
         }
     }
 
-    private void validateCustomerPurchaseLimit(
-            CreateOrderRequest request,
-            FlashSaleResponse flashSale
-    ) {
+    private void validateCustomerPurchaseLimit(CreateOrderRequest request, FlashSaleResponse flashSale) {
 
-        long purchasedQuantity =
-                repository.sumPurchasedQuantity(
-                        request.customerId(),
-                        flashSale.id()
-                );
+        long purchasedQuantity = repository.sumPurchasedQuantity(request.customerId(), flashSale.id());
 
-        long remainingLimit =
-                flashSale.maxPerCustomer()
-                        - purchasedQuantity;
+        long remainingLimit = flashSale.maxPerCustomer() - purchasedQuantity;
 
         if (request.quantity() > remainingLimit) {
 
-            throw new BusinessException(
-                    ErrorCode.FLASH_SALE_LIMIT_EXCEEDED
-            );
+            throw new BusinessException(ErrorCode.FLASH_SALE_LIMIT_EXCEEDED);
         }
     }
 
@@ -360,41 +268,23 @@ public class OrderService {
     // IDEMPOTENCY
     // ================================
 
-    private Optional<Order> findExistingOrder(
-            UUID customerId,
-            String idempotencyKey
-    ) {
+    private Optional<Order> findExistingOrder(UUID customerId, String idempotencyKey) {
 
-        return repository
-                .findByCustomerIdAndIdempotencyKey(
-                        customerId,
-                        idempotencyKey
-                );
+        return repository.findByCustomerIdAndIdempotencyKey(customerId, idempotencyKey);
     }
 
-    private OrderResponse resolveExistingOrder(
-            Order existingOrder,
-            CreateOrderRequest request
-    ) {
+    private OrderResponse resolveExistingOrder(Order existingOrder, CreateOrderRequest request) {
 
-        boolean sameRequest =
-                existingOrder.getFlashSaleId()
-                        .equals(request.flashSaleId())
+        boolean sameRequest = existingOrder.getFlashSaleId().equals(request.flashSaleId())
 
-                        && existingOrder.getQuantity()
-                        == request.quantity();
+                && existingOrder.getQuantity() == request.quantity();
 
         if (!sameRequest) {
 
-            throw new BusinessException(
-                    ErrorCode.ORDER_IDEMPOTENCY_CONFLICT
-            );
+            throw new BusinessException(ErrorCode.ORDER_IDEMPOTENCY_CONFLICT);
         }
 
-        return OrderResponse.from(
-                existingOrder,
-                clock.instant()
-        );
+        return OrderResponse.from(existingOrder, clock.instant());
     }
 
     // ================================
@@ -403,52 +293,28 @@ public class OrderService {
 
     private Order findOrder(UUID id) {
 
-        return repository.findById(id)
-                .orElseThrow(() -> new BusinessException(
-                        ErrorCode.ORDER_NOT_FOUND
-                ));
+        return repository.findById(id).orElseThrow(() -> new BusinessException(ErrorCode.ORDER_NOT_FOUND));
     }
 
-    private PageResult<OrderResponse> toResponsePage(
-            PageResult<Order> result
-    ) {
+    private PageResult<OrderResponse> toResponsePage(PageResult<Order> result) {
 
         Instant now = clock.instant();
 
-        return new PageResult<>(
-                result.content()
-                        .stream()
-                        .map(order ->
-                                OrderResponse.from(order, now)
-                        )
-                        .toList(),
+        return new PageResult<>(result.content().stream().map(order -> OrderResponse.from(order, now)).toList(),
 
-                result.page(),
-                result.size(),
-                result.totalElements(),
-                result.totalPages()
-        );
+                result.page(), result.size(), result.totalElements(), result.totalPages());
     }
 
     private Order findOrderForUpdate(UUID id) {
 
-        return repository.findByIdForUpdate(id)
-                .orElseThrow(() -> new BusinessException(
-                        ErrorCode.ORDER_NOT_FOUND
-                ));
+        return repository.findByIdForUpdate(id).orElseThrow(() -> new BusinessException(ErrorCode.ORDER_NOT_FOUND));
     }
 
     private void releaseReservation(Order order) {
 
-        flashSaleService.release(
-                order.getFlashSaleId(),
-                order.getQuantity()
-        );
+        flashSaleService.release(order.getFlashSaleId(), order.getQuantity());
 
-        inventoryService.release(
-                order.getProductId(),
-                order.getQuantity()
-        );
+        inventoryService.release(order.getProductId(), order.getQuantity());
     }
 
 }

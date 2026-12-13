@@ -19,14 +19,11 @@ import java.util.Optional;
 import java.util.UUID;
 
 @Repository
-public class ProductPersistenceAdapter
-        implements ProductRepository {
+public class ProductPersistenceAdapter implements ProductRepository {
 
     private final ProductJpaRepository jpaRepository;
 
-    public ProductPersistenceAdapter(
-            ProductJpaRepository jpaRepository
-    ) {
+    public ProductPersistenceAdapter(ProductJpaRepository jpaRepository) {
         this.jpaRepository = jpaRepository;
     }
 
@@ -37,54 +34,32 @@ public class ProductPersistenceAdapter
 
     @Override
     public Optional<Product> findById(UUID id) {
-        return jpaRepository.findById(id)
-                .map(ProductJpaEntity::toDomain);
+        return jpaRepository.findById(id).map(ProductJpaEntity::toDomain);
     }
 
     @Override
     public PageResult<Product> findAll(PageQuery query) {
 
-        PageRequest pageable = PageRequest.of(
-                query.page(),
-                query.size(),
-                Sort.by(
-                        Sort.Order.desc("createdAt"),
-                        Sort.Order.desc("id")
-                )
-        );
+        PageRequest pageable = PageRequest.of(query.page(), query.size(), Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
 
-        Page<ProductJpaEntity> page =
-                jpaRepository.findAll(pageable);
+        Page<ProductJpaEntity> page = jpaRepository.findAll(pageable);
 
-        return new PageResult<>(
-                page.getContent()
-                        .stream()
-                        .map(ProductJpaEntity::toDomain)
-                        .toList(),
-                page.getNumber(),
-                page.getSize(),
-                page.getTotalElements(),
-                page.getTotalPages()
-        );
+        return new PageResult<>(page.getContent().stream().map(ProductJpaEntity::toDomain).toList(), page.getNumber(), page.getSize(), page.getTotalElements(), page.getTotalPages());
     }
 
     @Override
     public Product save(Product product) {
         try {
-            ProductJpaEntity entity =
-                    ProductJpaEntity.from(product);
+            ProductJpaEntity entity = ProductJpaEntity.from(product);
 
-            ProductJpaEntity saved =
-                    jpaRepository.saveAndFlush(entity);
+            ProductJpaEntity saved = jpaRepository.saveAndFlush(entity);
 
             return saved.toDomain();
 
         } catch (DataIntegrityViolationException ex) {
 
             if (isDuplicateSku(ex)) {
-                throw new BusinessException(
-                        ErrorCode.DUPLICATE_PRODUCT_SKU
-                );
+                throw new BusinessException(ErrorCode.DUPLICATE_PRODUCT_SKU);
             }
 
             throw ex;
@@ -98,10 +73,7 @@ public class ProductPersistenceAdapter
         while (cause != null) {
 
             if (cause instanceof ConstraintViolationException violation) {
-                return "uk_products_sku"
-                        .equalsIgnoreCase(
-                                violation.getConstraintName()
-                        );
+                return "uk_products_sku".equalsIgnoreCase(violation.getConstraintName());
             }
 
             cause = cause.getCause();

@@ -12,16 +12,12 @@ public class ProductCacheInvalidationListener {
 
     private final ProductCache productCache;
 
-    public ProductCacheInvalidationListener(
-            ProductCache productCache
-    ) {
+    public ProductCacheInvalidationListener(ProductCache productCache) {
 
         this.productCache = productCache;
     }
 
-    @TransactionalEventListener(
-            phase = TransactionPhase.AFTER_COMMIT
-    )
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handle(ProductChangedEvent event) {
 
         productCache.evict(event.productId());

@@ -38,24 +38,12 @@ class SkuTest {
 
     @ParameterizedTest
     @NullAndEmptySource
-    @ValueSource(strings = {
-            " ",
-            "AB",
-            "IP 001",
-            "IP@001",
-            "SP#123"
-    })
+    @ValueSource(strings = {" ", "AB", "IP 001", "IP@001", "SP#123"})
     void shouldRejectInvalidSku(String input) {
 
-        BusinessException exception = assertThrows(
-                BusinessException.class,
-                () -> Sku.of(input)
-        );
+        BusinessException exception = assertThrows(BusinessException.class, () -> Sku.of(input));
 
-        assertEquals(
-                ErrorCode.INVALID_PRODUCT_SKU,
-                exception.getErrorCode()
-        );
+        assertEquals(ErrorCode.INVALID_PRODUCT_SKU, exception.getErrorCode());
     }
 
     @Test
@@ -63,9 +51,6 @@ class SkuTest {
 
         String input = "A".repeat(51);
 
-        assertThrows(
-                BusinessException.class,
-                () -> Sku.of(input)
-        );
+        assertThrows(BusinessException.class, () -> Sku.of(input));
     }
 }

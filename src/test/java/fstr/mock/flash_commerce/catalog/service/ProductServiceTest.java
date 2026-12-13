@@ -25,6 +25,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
+
 import org.springframework.context.ApplicationEventPublisher;
 
 @ExtendWith(MockitoExtension.class)
@@ -35,8 +36,7 @@ class ProductServiceTest {
 
     private ProductService productService;
 
-    private static final Instant NOW =
-            Instant.parse("2026-01-01T00:00:00Z");
+    private static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
 
     @Mock
     private ApplicationEventPublisher eventPublisher;
@@ -44,37 +44,19 @@ class ProductServiceTest {
     @BeforeEach
     void setUp() {
 
-        Clock clock = Clock.fixed(
-                NOW,
-                ZoneOffset.UTC
-        );
+        Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
 
-        productService = new ProductService(
-                repository,
-                clock,
-                eventPublisher
-        );
+        productService = new ProductService(repository, clock, eventPublisher);
     }
 
     private CreateProductRequest createRequest() {
 
-        return new CreateProductRequest(
-                "IP001",
-                "iPhone 16",
-                "128GB Black",
-                new BigDecimal("20000000")
-        );
+        return new CreateProductRequest("IP001", "iPhone 16", "128GB Black", new BigDecimal("20000000"));
     }
 
     private Product createProduct() {
 
-        return Product.create(
-                Sku.of("IP001"),
-                "iPhone 16",
-                "128GB Black",
-                Money.of(new BigDecimal("20000000")),
-                NOW.minusSeconds(60)
-        );
+        return Product.create(Sku.of("IP001"), "iPhone 16", "128GB Black", Money.of(new BigDecimal("20000000")), NOW.minusSeconds(60));
     }
 
     @Test
@@ -83,17 +65,12 @@ class ProductServiceTest {
         // Arrange
         CreateProductRequest request = createRequest();
 
-        when(repository.existsBySku(Sku.of("IP001")))
-                .thenReturn(false);
+        when(repository.existsBySku(Sku.of("IP001"))).thenReturn(false);
 
-        when(repository.save(any(Product.class)))
-                .thenAnswer(invocation ->
-                        invocation.getArgument(0)
-                );
+        when(repository.save(any(Product.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         // Act
-        ProductResponse response =
-                productService.create(request);
+        ProductResponse response = productService.create(request);
 
         // Assert
         assertNotNull(response.id());
@@ -101,53 +78,31 @@ class ProductServiceTest {
         assertEquals("iPhone 16", response.name());
         assertEquals(NOW, response.createdAt());
 
-        assertEquals(
-                Product.Status.ACTIVE,
-                response.status()
-        );
+        assertEquals(Product.Status.ACTIVE, response.status());
 
-        verify(repository)
-                .existsBySku(Sku.of("IP001"));
+        verify(repository).existsBySku(Sku.of("IP001"));
 
-        verify(repository)
-                .save(any(Product.class));
+        verify(repository).save(any(Product.class));
     }
 
     @Test
     void shouldRejectDuplicateSku() {
 
-        when(repository.existsBySku(Sku.of("IP001")))
-                .thenReturn(true);
+        when(repository.existsBySku(Sku.of("IP001"))).thenReturn(true);
 
-        BusinessException exception = assertThrows(
-                BusinessException.class,
-                () -> productService.create(createRequest())
-        );
+        BusinessException exception = assertThrows(BusinessException.class, () -> productService.create(createRequest()));
 
-        assertEquals(
-                ErrorCode.DUPLICATE_PRODUCT_SKU,
-                exception.getErrorCode()
-        );
+        assertEquals(ErrorCode.DUPLICATE_PRODUCT_SKU, exception.getErrorCode());
 
-        verify(repository, never())
-                .save(any(Product.class));
+        verify(repository, never()).save(any(Product.class));
     }
 
     @Test
     void shouldRejectInvalidPriceWithoutAccessingRepository() {
 
-        CreateProductRequest request =
-                new CreateProductRequest(
-                        "IP001",
-                        "iPhone",
-                        "",
-                        new BigDecimal("-100")
-                );
+        CreateProductRequest request = new CreateProductRequest("IP001", "iPhone", "", new BigDecimal("-100"));
 
-        assertThrows(
-                BusinessException.class,
-                () -> productService.create(request)
-        );
+        assertThrows(BusinessException.class, () -> productService.create(request));
 
         verifyNoInteractions(repository);
     }
@@ -157,24 +112,15 @@ class ProductServiceTest {
 
         Product product = createProduct();
 
-        when(repository.findById(product.getId()))
-                .thenReturn(Optional.of(product));
+        when(repository.findById(product.getId())).thenReturn(Optional.of(product));
 
-        ProductResponse response =
-                productService.getById(product.getId());
+        ProductResponse response = productService.getById(product.getId());
 
-        assertEquals(
-                product.getId(),
-                response.id()
-        );
+        assertEquals(product.getId(), response.id());
 
-        assertEquals(
-                product.getName(),
-                response.name()
-        );
+        assertEquals(product.getName(), response.name());
 
-        verify(repository)
-                .findById(product.getId());
+        verify(repository).findById(product.getId());
     }
 
     @Test
@@ -182,18 +128,11 @@ class ProductServiceTest {
 
         UUID id = UUID.randomUUID();
 
-        when(repository.findById(id))
-                .thenReturn(Optional.empty());
+        when(repository.findById(id)).thenReturn(Optional.empty());
 
-        BusinessException exception = assertThrows(
-                BusinessException.class,
-                () -> productService.getById(id)
-        );
+        BusinessException exception = assertThrows(BusinessException.class, () -> productService.getById(id));
 
-        assertEquals(
-                ErrorCode.PRODUCT_NOT_FOUND,
-                exception.getErrorCode()
-        );
+        assertEquals(ErrorCode.PRODUCT_NOT_FOUND, exception.getErrorCode());
     }
 
     @Test
@@ -203,29 +142,18 @@ class ProductServiceTest {
 
         PageQuery query = new PageQuery(0, 20);
 
-        PageResult<Product> page = new PageResult<>(
-                List.of(product),
-                0,
-                20,
-                1,
-                1
-        );
+        PageResult<Product> page = new PageResult<>(List.of(product), 0, 20, 1, 1);
 
-        when(repository.findAll(query))
-                .thenReturn(page);
+        when(repository.findAll(query)).thenReturn(page);
 
-        PageResult<ProductResponse> response =
-                productService.findAll(query);
+        PageResult<ProductResponse> response = productService.findAll(query);
 
         assertEquals(1, response.content().size());
         assertEquals(1L, response.totalElements());
         assertEquals(1, response.totalPages());
         assertEquals(0, response.page());
 
-        assertEquals(
-                "IP001",
-                response.content().getFirst().sku()
-        );
+        assertEquals("IP001", response.content().getFirst().sku());
     }
 
     @Test
@@ -233,36 +161,17 @@ class ProductServiceTest {
 
         Product product = createProduct();
 
-        UpdateProductRequest request =
-                new UpdateProductRequest(
-                        "iPhone 16 Pro",
-                        "Updated description",
-                        new BigDecimal("25000000")
-                );
+        UpdateProductRequest request = new UpdateProductRequest("iPhone 16 Pro", "Updated description", new BigDecimal("25000000"));
 
-        when(repository.findById(product.getId()))
-                .thenReturn(Optional.of(product));
+        when(repository.findById(product.getId())).thenReturn(Optional.of(product));
 
-        when(repository.save(any(Product.class)))
-                .thenAnswer(invocation ->
-                        invocation.getArgument(0)
-                );
+        when(repository.save(any(Product.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        ProductResponse response =
-                productService.update(
-                        product.getId(),
-                        request
-                );
+        ProductResponse response = productService.update(product.getId(), request);
 
-        assertEquals(
-                "iPhone 16 Pro",
-                response.name()
-        );
+        assertEquals("iPhone 16 Pro", response.name());
 
-        assertEquals(
-                new BigDecimal("25000000"),
-                response.price()
-        );
+        assertEquals(new BigDecimal("25000000"), response.price());
 
         assertEquals(NOW, response.updatedAt());
 
@@ -274,21 +183,13 @@ class ProductServiceTest {
 
         Product product = createProduct();
 
-        when(repository.findById(product.getId()))
-                .thenReturn(Optional.of(product));
+        when(repository.findById(product.getId())).thenReturn(Optional.of(product));
 
-        when(repository.save(any(Product.class)))
-                .thenAnswer(invocation ->
-                        invocation.getArgument(0)
-                );
+        when(repository.save(any(Product.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        ProductResponse response =
-                productService.deactivate(product.getId());
+        ProductResponse response = productService.deactivate(product.getId());
 
-        assertEquals(
-                Product.Status.INACTIVE,
-                response.status()
-        );
+        assertEquals(Product.Status.INACTIVE, response.status());
 
         verify(repository).save(product);
     }
@@ -300,21 +201,13 @@ class ProductServiceTest {
 
         product.deactivate(NOW.minusSeconds(30));
 
-        when(repository.findById(product.getId()))
-                .thenReturn(Optional.of(product));
+        when(repository.findById(product.getId())).thenReturn(Optional.of(product));
 
-        when(repository.save(any(Product.class)))
-                .thenAnswer(invocation ->
-                        invocation.getArgument(0)
-                );
+        when(repository.save(any(Product.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        ProductResponse response =
-                productService.activate(product.getId());
+        ProductResponse response = productService.activate(product.getId());
 
-        assertEquals(
-                Product.Status.ACTIVE,
-                response.status()
-        );
+        assertEquals(Product.Status.ACTIVE, response.status());
 
         verify(repository).save(product);
     }

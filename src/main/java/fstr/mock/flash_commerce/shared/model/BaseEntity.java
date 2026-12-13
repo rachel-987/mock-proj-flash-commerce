@@ -10,19 +10,13 @@ public abstract class BaseEntity {
     private final Instant createdAt;
     private Instant updatedAt;
 
-    protected BaseEntity(
-            UUID id,
-            Instant createdAt,
-            Instant updatedAt
-    ) {
+    protected BaseEntity(UUID id, Instant createdAt, Instant updatedAt) {
         this.id = Objects.requireNonNull(id);
         this.createdAt = Objects.requireNonNull(createdAt);
         this.updatedAt = Objects.requireNonNull(updatedAt);
 
         if (updatedAt.isBefore(createdAt)) {
-            throw new IllegalArgumentException(
-                    "Invalid updatedAt"
-            );
+            throw new IllegalArgumentException("Invalid updatedAt");
         }
     }
 
@@ -30,9 +24,7 @@ public abstract class BaseEntity {
         Objects.requireNonNull(now);
 
         if (now.isBefore(updatedAt)) {
-            throw new IllegalArgumentException(
-                    "Invalid update time"
-            );
+            throw new IllegalArgumentException("Invalid update time");
         }
 
         this.updatedAt = now;

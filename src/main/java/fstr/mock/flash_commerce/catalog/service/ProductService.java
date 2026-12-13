@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.util.UUID;
+
 import fstr.mock.flash_commerce.catalog.event.ProductChangedEvent;
 import org.springframework.context.ApplicationEventPublisher;
 
@@ -27,64 +28,38 @@ public class ProductService {
     private final Clock clock;
     private final ApplicationEventPublisher eventPublisher;
 
-    public ProductService(
-            ProductRepository repository,
-            Clock clock, ApplicationEventPublisher eventPublisher
-    ) {
+    public ProductService(ProductRepository repository, Clock clock, ApplicationEventPublisher eventPublisher) {
         this.repository = repository;
         this.clock = clock;
         this.eventPublisher = eventPublisher;
     }
 
     @Transactional
-    public ProductResponse create(
-            CreateProductRequest request
-    ) {
+    public ProductResponse create(CreateProductRequest request) {
         Sku sku = Sku.of(request.sku());
 
-        Product product = Product.create(
-                sku,
-                request.name(),
-                request.description(),
-                Money.of(request.price()),
-                clock.instant()
-        );
+        Product product = Product.create(sku, request.name(), request.description(), Money.of(request.price()), clock.instant());
 
         if (repository.existsBySku(sku)) {
-            throw new BusinessException(
-                    ErrorCode.DUPLICATE_PRODUCT_SKU
-            );
+            throw new BusinessException(ErrorCode.DUPLICATE_PRODUCT_SKU);
         }
 
-        return ProductResponse.from(
-                repository.save(product)
-        );
+        return ProductResponse.from(repository.save(product));
     }
 
     public ProductResponse getById(UUID id) {
         return ProductResponse.from(findProduct(id));
     }
 
-    public PageResult<ProductResponse> findAll(
-            PageQuery query
-    ) {
-        return repository.findAll(query)
-                .map(ProductResponse::from);
+    public PageResult<ProductResponse> findAll(PageQuery query) {
+        return repository.findAll(query).map(ProductResponse::from);
     }
 
     @Transactional
-    public ProductResponse update(
-            UUID id,
-            UpdateProductRequest request
-    ) {
+    public ProductResponse update(UUID id, UpdateProductRequest request) {
         Product product = findProduct(id);
 
-        product.update(
-                request.name(),
-                request.description(),
-                Money.of(request.price()),
-                clock.instant()
-        );
+        product.update(request.name(), request.description(), Money.of(request.price()), clock.instant());
 
         return saveAndPublish(product);
     }
@@ -108,21 +83,14 @@ public class ProductService {
     }
 
     private Product findProduct(UUID id) {
-        return repository.findById(id)
-                .orElseThrow(() ->
-                        new BusinessException(
-                                ErrorCode.PRODUCT_NOT_FOUND
-                        )
-                );
+        return repository.findById(id).orElseThrow(() -> new BusinessException(ErrorCode.PRODUCT_NOT_FOUND));
     }
 
     private ProductResponse saveAndPublish(Product product) {
 
         Product savedProduct = repository.save(product);
 
-        eventPublisher.publishEvent(
-                new ProductChangedEvent(savedProduct.getId())
-        );
+        eventPublisher.publishEvent(new ProductChangedEvent(savedProduct.getId()));
 
         return ProductResponse.from(savedProduct);
     }

@@ -18,9 +18,5 @@ public interface InventoryRepository {
 
     Inventory save(Inventory inventory);
 
-    boolean reserveStock(
-            UUID productId,
-            long quantity,
-            Instant now
-    );
+    boolean reserveStock(UUID productId, long quantity, Instant now);
 }

@@ -52,14 +52,9 @@ public class Order extends BaseEntity {
     ) {
         super(id, createdAt, updatedAt);
 
-        if (customerId == null
-                || flashSaleId == null
-                || productId == null
-                || status == null) {
+        if (customerId == null || flashSaleId == null || productId == null || status == null) {
 
-            throw new BusinessException(
-                    ErrorCode.INVALID_ORDER_STATE
-            );
+            throw new BusinessException(ErrorCode.INVALID_ORDER_STATE);
         }
 
         validateIdempotencyKey(idempotencyKey);
@@ -86,10 +81,7 @@ public class Order extends BaseEntity {
 
         this.unitPrice = unitPrice;
 
-        this.totalAmount = calculateTotalAmount(
-                unitPrice,
-                quantity
-        );
+        this.totalAmount = calculateTotalAmount(unitPrice, quantity);
 
         this.status = status;
 
@@ -108,13 +100,9 @@ public class Order extends BaseEntity {
             Duration paymentTimeout,
             Instant now
     ) {
-        if (paymentTimeout == null
-                || paymentTimeout.isNegative()
-                || paymentTimeout.isZero()) {
+        if (paymentTimeout == null || paymentTimeout.isNegative() || paymentTimeout.isZero()) {
 
-            throw new BusinessException(
-                    ErrorCode.INVALID_ORDER_TIME
-            );
+            throw new BusinessException(ErrorCode.INVALID_ORDER_TIME);
         }
 
         return new Order(
@@ -168,9 +156,7 @@ public class Order extends BaseEntity {
         ensurePendingPayment();
 
         if (isExpired(now)) {
-            throw new BusinessException(
-                    ErrorCode.ORDER_EXPIRED
-            );
+            throw new BusinessException(ErrorCode.ORDER_EXPIRED);
         }
 
         markUpdated(now);
@@ -194,9 +180,7 @@ public class Order extends BaseEntity {
         ensurePendingPayment();
 
         if (!isExpired(now)) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_ORDER_TIME
-            );
+            throw new BusinessException(ErrorCode.INVALID_ORDER_TIME);
         }
 
         markUpdated(now);
@@ -206,110 +190,71 @@ public class Order extends BaseEntity {
 
     public boolean isExpired(Instant now) {
 
-        return status == Status.EXPIRED
-                || (status == Status.PENDING_PAYMENT
-                && !now.isBefore(expiresAt));
+        return status == Status.EXPIRED || (status == Status.PENDING_PAYMENT && !now.isBefore(expiresAt));
     }
 
     public boolean canPay(Instant now) {
 
-        return status == Status.PENDING_PAYMENT
-                && !isExpired(now);
+        return status == Status.PENDING_PAYMENT && !isExpired(now);
     }
 
     private void ensurePendingPayment() {
 
         if (status != Status.PENDING_PAYMENT) {
 
-            throw new BusinessException(
-                    ErrorCode.INVALID_ORDER_STATE
-            );
+            throw new BusinessException(ErrorCode.INVALID_ORDER_STATE);
         }
     }
 
-    private static void validateIdempotencyKey(
-            String key
-    ) {
-        if (key == null
-                || key.isBlank()
-                || key.length() > 100) {
+    private static void validateIdempotencyKey(String key) {
+        if (key == null || key.isBlank() || key.length() > 100) {
 
-            throw new BusinessException(
-                    ErrorCode.INVALID_ORDER_IDEMPOTENCY_KEY
-            );
+            throw new BusinessException(ErrorCode.INVALID_ORDER_IDEMPOTENCY_KEY);
         }
     }
 
     private static void validateQuantity(long quantity) {
 
         if (quantity <= 0) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_ORDER_QUANTITY
-            );
+            throw new BusinessException(ErrorCode.INVALID_ORDER_QUANTITY);
         }
     }
 
     private static void validatePrice(Money unitPrice) {
 
-        if (unitPrice == null
-                || !unitPrice.isPositive()) {
+        if (unitPrice == null || !unitPrice.isPositive()) {
 
-            throw new BusinessException(
-                    ErrorCode.INVALID_ORDER_PRICE
-            );
+            throw new BusinessException(ErrorCode.INVALID_ORDER_PRICE);
         }
     }
 
-    private static Money calculateTotalAmount(
-            Money unitPrice,
-            long quantity
-    ) {
-        BigDecimal amount = unitPrice.amount()
-                .multiply(BigDecimal.valueOf(quantity));
+    private static Money calculateTotalAmount(Money unitPrice, long quantity) {
+        BigDecimal amount = unitPrice.amount().multiply(BigDecimal.valueOf(quantity));
 
         return Money.of(amount);
     }
 
-    private static void validateTimeState(
-            Status status,
-            Instant expiresAt,
-            Instant paidAt,
-            Instant createdAt,
-            Instant updatedAt
-    ) {
-        if (expiresAt == null
-                || !expiresAt.isAfter(createdAt)) {
+    private static void validateTimeState(Status status, Instant expiresAt, Instant paidAt, Instant createdAt, Instant updatedAt) {
+        if (expiresAt == null || !expiresAt.isAfter(createdAt)) {
 
-            throw new BusinessException(
-                    ErrorCode.INVALID_ORDER_TIME
-            );
+            throw new BusinessException(ErrorCode.INVALID_ORDER_TIME);
         }
 
         if (status == Status.PAID) {
 
-            if (paidAt == null
-                    || paidAt.isBefore(createdAt)
-                    || !paidAt.isBefore(expiresAt)
-                    || paidAt.isAfter(updatedAt)) {
+            if (paidAt == null || paidAt.isBefore(createdAt) || !paidAt.isBefore(expiresAt) || paidAt.isAfter(updatedAt)) {
 
-                throw new BusinessException(
-                        ErrorCode.INVALID_ORDER_STATE
-                );
+                throw new BusinessException(ErrorCode.INVALID_ORDER_STATE);
             }
 
         } else if (paidAt != null) {
 
-            throw new BusinessException(
-                    ErrorCode.INVALID_ORDER_STATE
-            );
+            throw new BusinessException(ErrorCode.INVALID_ORDER_STATE);
         }
 
-        if (status == Status.EXPIRED
-                && updatedAt.isBefore(expiresAt)) {
+        if (status == Status.EXPIRED && updatedAt.isBefore(expiresAt)) {
 
-            throw new BusinessException(
-                    ErrorCode.INVALID_ORDER_STATE
-            );
+            throw new BusinessException(ErrorCode.INVALID_ORDER_STATE);
         }
     }
 

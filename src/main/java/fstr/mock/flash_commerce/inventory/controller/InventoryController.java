@@ -16,96 +16,56 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/inventories")
-@Tag(
-        name = "Inventory",
-        description = "Inventory and stock management APIs"
-)
+@Tag(name = "Inventory", description = "Inventory and stock management APIs")
 public class InventoryController {
 
     private final InventoryService inventoryService;
 
-    public InventoryController(
-            InventoryService inventoryService
-    ) {
+    public InventoryController(InventoryService inventoryService) {
         this.inventoryService = inventoryService;
     }
 
     @Operation(summary = "Create inventory for a product")
     @PostMapping
-    public ResponseEntity<InventoryResponse> create(
-            @Valid @RequestBody CreateInventoryRequest request
-    ) {
-        InventoryResponse response =
-                inventoryService.create(request);
+    public ResponseEntity<InventoryResponse> create(@Valid @RequestBody CreateInventoryRequest request) {
+        InventoryResponse response = inventoryService.create(request);
 
-        return ResponseEntity
-                .created(URI.create(
-                        "/api/v1/inventories/" + response.id()
-                ))
-                .body(response);
+        return ResponseEntity.created(URI.create("/api/v1/inventories/" + response.id())).body(response);
     }
 
     @Operation(summary = "Get inventory by ID")
     @GetMapping("/{id}")
-    public InventoryResponse getById(
-            @PathVariable UUID id
-    ) {
+    public InventoryResponse getById(@PathVariable UUID id) {
         return inventoryService.getById(id);
     }
 
     @Operation(summary = "Get inventory by product ID")
     @GetMapping("/products/{productId}")
-    public InventoryResponse getByProductId(
-            @PathVariable UUID productId
-    ) {
+    public InventoryResponse getByProductId(@PathVariable UUID productId) {
         return inventoryService.getByProductId(productId);
     }
 
     @Operation(summary = "Add stock to inventory")
     @PostMapping("/products/{productId}/restock")
-    public InventoryResponse restock(
-            @PathVariable UUID productId,
-            @Valid @RequestBody StockRequest request
-    ) {
-        return inventoryService.restock(
-                productId,
-                request.quantity()
-        );
+    public InventoryResponse restock(@PathVariable UUID productId, @Valid @RequestBody StockRequest request) {
+        return inventoryService.restock(productId, request.quantity());
     }
 
     @Operation(summary = "Reserve stock")
     @PostMapping("/products/{productId}/reserve")
-    public InventoryResponse reserve(
-            @PathVariable UUID productId,
-            @Valid @RequestBody StockRequest request
-    ) {
-        return inventoryService.reserve(
-                productId,
-                request.quantity()
-        );
+    public InventoryResponse reserve(@PathVariable UUID productId, @Valid @RequestBody StockRequest request) {
+        return inventoryService.reserve(productId, request.quantity());
     }
 
     @Operation(summary = "Release reserved stock")
     @PostMapping("/products/{productId}/release")
-    public InventoryResponse release(
-            @PathVariable UUID productId,
-            @Valid @RequestBody StockRequest request
-    ) {
-        return inventoryService.release(
-                productId,
-                request.quantity()
-        );
+    public InventoryResponse release(@PathVariable UUID productId, @Valid @RequestBody StockRequest request) {
+        return inventoryService.release(productId, request.quantity());
     }
 
     @Operation(summary = "Confirm reserved stock")
     @PostMapping("/products/{productId}/confirm")
-    public InventoryResponse confirm(
-            @PathVariable UUID productId,
-            @Valid @RequestBody StockRequest request
-    ) {
-        return inventoryService.confirm(
-                productId,
-                request.quantity()
-        );
+    public InventoryResponse confirm(@PathVariable UUID productId, @Valid @RequestBody StockRequest request) {
+        return inventoryService.confirm(productId, request.quantity());
     }
 }

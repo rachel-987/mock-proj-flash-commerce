@@ -15,14 +15,11 @@ import java.util.Optional;
 import java.util.UUID;
 
 @Repository
-public class InventoryPersistenceAdapter
-        implements InventoryRepository {
+public class InventoryPersistenceAdapter implements InventoryRepository {
 
     private final InventoryJpaRepository jpaRepository;
 
-    public InventoryPersistenceAdapter(
-            InventoryJpaRepository jpaRepository
-    ) {
+    public InventoryPersistenceAdapter(InventoryJpaRepository jpaRepository) {
         this.jpaRepository = jpaRepository;
     }
 
@@ -35,33 +32,27 @@ public class InventoryPersistenceAdapter
     @Override
     public Optional<Inventory> findById(UUID id) {
 
-        return jpaRepository.findById(id)
-                .map(InventoryJpaEntity::toDomain);
+        return jpaRepository.findById(id).map(InventoryJpaEntity::toDomain);
     }
 
     @Override
     public Optional<Inventory> findByProductId(UUID productId) {
 
-        return jpaRepository.findByProductId(productId)
-                .map(InventoryJpaEntity::toDomain);
+        return jpaRepository.findByProductId(productId).map(InventoryJpaEntity::toDomain);
     }
 
     @Override
     public Inventory save(Inventory inventory) {
 
         try {
-            InventoryJpaEntity entity =
-                    InventoryJpaEntity.from(inventory);
+            InventoryJpaEntity entity = InventoryJpaEntity.from(inventory);
 
-            return jpaRepository.saveAndFlush(entity)
-                    .toDomain();
+            return jpaRepository.saveAndFlush(entity).toDomain();
 
         } catch (DataIntegrityViolationException ex) {
 
             if (isDuplicateProductId(ex)) {
-                throw new BusinessException(
-                        ErrorCode.INVENTORY_ALREADY_EXISTS
-                );
+                throw new BusinessException(ErrorCode.INVENTORY_ALREADY_EXISTS);
             }
 
             throw ex;
@@ -76,10 +67,7 @@ public class InventoryPersistenceAdapter
 
             if (cause instanceof ConstraintViolationException violation) {
 
-                return "uk_inventories_product_id"
-                        .equalsIgnoreCase(
-                                violation.getConstraintName()
-                        );
+                return "uk_inventories_product_id".equalsIgnoreCase(violation.getConstraintName());
             }
 
             cause = cause.getCause();
@@ -89,25 +77,13 @@ public class InventoryPersistenceAdapter
     }
 
     @Override
-    public Optional<Inventory> findByProductIdForUpdate(
-            UUID productId
-    ) {
-        return jpaRepository
-                .findByProductIdForUpdate(productId)
-                .map(InventoryJpaEntity::toDomain);
+    public Optional<Inventory> findByProductIdForUpdate(UUID productId) {
+        return jpaRepository.findByProductIdForUpdate(productId).map(InventoryJpaEntity::toDomain);
     }
 
     @Override
-    public boolean reserveStock(
-            UUID productId,
-            long quantity,
-            Instant now
-    ) {
-        int affectedRows = jpaRepository.reserveStock(
-                productId,
-                quantity,
-                now
-        );
+    public boolean reserveStock(UUID productId, long quantity, Instant now) {
+        int affectedRows = jpaRepository.reserveStock(productId, quantity, now);
 
         return affectedRows == 1;
     }

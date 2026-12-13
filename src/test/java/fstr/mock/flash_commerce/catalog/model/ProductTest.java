@@ -13,21 +13,14 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ProductTest {
 
-    private static final Instant NOW =
-            Instant.parse("2026-01-01T00:00:00Z");
+    private static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
 
     private Product product;
 
     @BeforeEach
     void setUp() {
 
-        product = Product.create(
-                Sku.of("IP001"),
-                "iPhone 16",
-                "128GB Black",
-                Money.of(new BigDecimal("20000000")),
-                NOW
-        );
+        product = Product.create(Sku.of("IP001"), "iPhone 16", "128GB Black", Money.of(new BigDecimal("20000000")), NOW);
     }
 
     @Test
@@ -35,20 +28,11 @@ class ProductTest {
 
         assertNotNull(product.getId());
 
-        assertEquals(
-                Sku.of("IP001"),
-                product.getSku()
-        );
+        assertEquals(Sku.of("IP001"), product.getSku());
 
-        assertEquals(
-                "iPhone 16",
-                product.getName()
-        );
+        assertEquals("iPhone 16", product.getName());
 
-        assertEquals(
-                Product.Status.ACTIVE,
-                product.getStatus()
-        );
+        assertEquals(Product.Status.ACTIVE, product.getStatus());
 
         assertEquals(NOW, product.getCreatedAt());
         assertEquals(NOW, product.getUpdatedAt());
@@ -57,41 +41,17 @@ class ProductTest {
     @Test
     void shouldRejectBlankName() {
 
-        BusinessException exception = assertThrows(
-                BusinessException.class,
-                () -> Product.create(
-                        Sku.of("IP002"),
-                        "",
-                        "Description",
-                        Money.of(BigDecimal.TEN),
-                        NOW
-                )
-        );
+        BusinessException exception = assertThrows(BusinessException.class, () -> Product.create(Sku.of("IP002"), "", "Description", Money.of(BigDecimal.TEN), NOW));
 
-        assertEquals(
-                ErrorCode.INVALID_PRODUCT_NAME,
-                exception.getErrorCode()
-        );
+        assertEquals(ErrorCode.INVALID_PRODUCT_NAME, exception.getErrorCode());
     }
 
     @Test
     void shouldRejectZeroPrice() {
 
-        BusinessException exception = assertThrows(
-                BusinessException.class,
-                () -> Product.create(
-                        Sku.of("IP002"),
-                        "iPhone",
-                        "",
-                        Money.of(BigDecimal.ZERO),
-                        NOW
-                )
-        );
+        BusinessException exception = assertThrows(BusinessException.class, () -> Product.create(Sku.of("IP002"), "iPhone", "", Money.of(BigDecimal.ZERO), NOW));
 
-        assertEquals(
-                ErrorCode.INVALID_PRODUCT_PRICE,
-                exception.getErrorCode()
-        );
+        assertEquals(ErrorCode.INVALID_PRODUCT_PRICE, exception.getErrorCode());
     }
 
     @Test
@@ -99,27 +59,13 @@ class ProductTest {
 
         Instant updatedTime = NOW.plusSeconds(60);
 
-        product.update(
-                "iPhone 16 Pro",
-                "New description",
-                Money.of(new BigDecimal("25000000")),
-                updatedTime
-        );
+        product.update("iPhone 16 Pro", "New description", Money.of(new BigDecimal("25000000")), updatedTime);
 
-        assertEquals(
-                "iPhone 16 Pro",
-                product.getName()
-        );
+        assertEquals("iPhone 16 Pro", product.getName());
 
-        assertEquals(
-                "New description",
-                product.getDescription()
-        );
+        assertEquals("New description", product.getDescription());
 
-        assertEquals(
-                new BigDecimal("25000000"),
-                product.getPrice().amount()
-        );
+        assertEquals(new BigDecimal("25000000"), product.getPrice().amount());
 
         assertEquals(NOW, product.getCreatedAt());
         assertEquals(updatedTime, product.getUpdatedAt());
@@ -134,15 +80,9 @@ class ProductTest {
 
         assertFalse(product.isActive());
 
-        assertEquals(
-                Product.Status.INACTIVE,
-                product.getStatus()
-        );
+        assertEquals(Product.Status.INACTIVE, product.getStatus());
 
-        assertEquals(
-                updatedTime,
-                product.getUpdatedAt()
-        );
+        assertEquals(updatedTime, product.getUpdatedAt());
     }
 
     @Test
@@ -154,10 +94,7 @@ class ProductTest {
 
         assertTrue(product.isActive());
 
-        assertEquals(
-                Product.Status.ACTIVE,
-                product.getStatus()
-        );
+        assertEquals(Product.Status.ACTIVE, product.getStatus());
     }
 
     @Test
@@ -169,29 +106,15 @@ class ProductTest {
 
         product.deactivate(NOW.plusSeconds(120));
 
-        assertEquals(
-                firstUpdate,
-                product.getUpdatedAt()
-        );
+        assertEquals(firstUpdate, product.getUpdatedAt());
     }
 
     @Test
     void shouldPreserveStateWhenUpdateFails() {
 
-        assertThrows(
-                BusinessException.class,
-                () -> product.update(
-                        "New name",
-                        "A".repeat(2001),
-                        Money.of(BigDecimal.TEN),
-                        NOW.plusSeconds(60)
-                )
-        );
+        assertThrows(BusinessException.class, () -> product.update("New name", "A".repeat(2001), Money.of(BigDecimal.TEN), NOW.plusSeconds(60)));
 
-        assertEquals(
-                "iPhone 16",
-                product.getName()
-        );
+        assertEquals("iPhone 16", product.getName());
 
         assertEquals(NOW, product.getUpdatedAt());
     }
@@ -201,35 +124,14 @@ class ProductTest {
 
         product.deactivate(NOW.plusSeconds(60));
 
-        Product restored = Product.restore(
-                product.getId(),
-                product.getSku(),
-                product.getName(),
-                product.getDescription(),
-                product.getPrice(),
-                product.getStatus(),
-                product.getCreatedAt(),
-                product.getUpdatedAt()
-        );
+        Product restored = Product.restore(product.getId(), product.getSku(), product.getName(), product.getDescription(), product.getPrice(), product.getStatus(), product.getCreatedAt(), product.getUpdatedAt());
 
-        assertEquals(
-                product.getId(),
-                restored.getId()
-        );
+        assertEquals(product.getId(), restored.getId());
 
-        assertEquals(
-                Product.Status.INACTIVE,
-                restored.getStatus()
-        );
+        assertEquals(Product.Status.INACTIVE, restored.getStatus());
 
-        assertEquals(
-                product.getCreatedAt(),
-                restored.getCreatedAt()
-        );
+        assertEquals(product.getCreatedAt(), restored.getCreatedAt());
 
-        assertEquals(
-                product.getUpdatedAt(),
-                restored.getUpdatedAt()
-        );
+        assertEquals(product.getUpdatedAt(), restored.getUpdatedAt());
     }
 }

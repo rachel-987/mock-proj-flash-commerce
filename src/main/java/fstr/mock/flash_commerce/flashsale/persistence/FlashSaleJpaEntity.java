@@ -85,11 +85,9 @@ public class FlashSaleJpaEntity extends BaseJpaEntity {
         entity.productId = flashSale.getProductId();
         entity.name = flashSale.getName();
 
-        entity.originalPrice =
-                flashSale.getOriginalPrice().amount();
+        entity.originalPrice = flashSale.getOriginalPrice().amount();
 
-        entity.salePrice =
-                flashSale.getSalePrice().amount();
+        entity.salePrice = flashSale.getSalePrice().amount();
 
         entity.totalQuantity = flashSale.getTotalQuantity();
         entity.reservedQuantity = flashSale.getReservedQuantity();

@@ -35,15 +35,11 @@ public class Product extends BaseEntity {
         super(id, createdAt, updatedAt);
 
         if (sku == null) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_PRODUCT_SKU
-            );
+            throw new BusinessException(ErrorCode.INVALID_PRODUCT_SKU);
         }
 
         if (status == null) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_PRODUCT_STATUS
-            );
+            throw new BusinessException(ErrorCode.INVALID_PRODUCT_STATUS);
         }
 
         this.sku = sku;
@@ -136,28 +132,18 @@ public class Product extends BaseEntity {
     }
 
     private static String validateName(String name) {
-        if (name == null
-                || name.isBlank()
-                || name.trim().length() > 255) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_PRODUCT_NAME
-            );
+        if (name == null || name.isBlank() || name.trim().length() > 255) {
+            throw new BusinessException(ErrorCode.INVALID_PRODUCT_NAME);
         }
 
         return name.trim();
     }
 
-    private static String validateDescription(
-            String description
-    ) {
-        String value = description == null
-                ? ""
-                : description.trim();
+    private static String validateDescription(String description) {
+        String value = description == null ? "" : description.trim();
 
         if (value.length() > 2000) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_PRODUCT_DESCRIPTION
-            );
+            throw new BusinessException(ErrorCode.INVALID_PRODUCT_DESCRIPTION);
         }
 
         return value;
@@ -165,9 +151,7 @@ public class Product extends BaseEntity {
 
     private static Money validatePrice(Money price) {
         if (price == null || !price.isPositive()) {
-            throw new BusinessException(
-                    ErrorCode.INVALID_PRODUCT_PRICE
-            );
+            throw new BusinessException(ErrorCode.INVALID_PRODUCT_PRICE);
         }
 
         return price;

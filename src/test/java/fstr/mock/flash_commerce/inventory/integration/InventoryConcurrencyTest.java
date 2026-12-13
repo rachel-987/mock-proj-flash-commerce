@@ -24,11 +24,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-@SpringBootTest(properties = {
-        "spring.jpa.show-sql=false",
-        "spring.jpa.hibernate.ddl-auto=update",
-        "logging.level.org.hibernate.SQL=OFF"
-})
+@SpringBootTest(properties = {"spring.jpa.show-sql=false", "spring.jpa.hibernate.ddl-auto=update", "logging.level.org.hibernate.SQL=OFF"})
 class InventoryConcurrencyTest {
     @Autowired
     private ProductService productService;
@@ -37,8 +33,7 @@ class InventoryConcurrencyTest {
     private InventoryService inventoryService;
 
     @Test
-    void shouldNotOversellWhenCustomersReserveConcurrently()
-            throws InterruptedException {
+    void shouldNotOversellWhenCustomersReserveConcurrently() throws InterruptedException {
 
         int initialStock = 100;
         int totalCustomers = 1000;
@@ -48,22 +43,14 @@ class InventoryConcurrencyTest {
         UUID productId = createProduct();
 
         // 2. Create inventory
-        inventoryService.create(
-                new CreateInventoryRequest(
-                        productId,
-                        initialStock
-                )
-        );
+        inventoryService.create(new CreateInventoryRequest(productId, initialStock));
 
         // 3. Create thread pool
-        ExecutorService executor =
-                Executors.newFixedThreadPool(threadPoolSize);
+        ExecutorService executor = Executors.newFixedThreadPool(threadPoolSize);
 
-        CountDownLatch startLatch =
-                new CountDownLatch(1);
+        CountDownLatch startLatch = new CountDownLatch(1);
 
-        CountDownLatch doneLatch =
-                new CountDownLatch(totalCustomers);
+        CountDownLatch doneLatch = new CountDownLatch(totalCustomers);
 
         AtomicInteger success = new AtomicInteger();
 
@@ -71,8 +58,7 @@ class InventoryConcurrencyTest {
 
         AtomicInteger errors = new AtomicInteger();
 
-        ConcurrentLinkedQueue<Exception> errorDetails =
-                new ConcurrentLinkedQueue<>();
+        ConcurrentLinkedQueue<Exception> errorDetails = new ConcurrentLinkedQueue<>();
 
         long startTime = System.nanoTime();
 
@@ -87,17 +73,13 @@ class InventoryConcurrencyTest {
 
                         startLatch.await();
 
-                        inventoryService.reserve(
-                                productId,
-                                1
-                        );
+                        inventoryService.reserve(productId, 1);
 
                         success.incrementAndGet();
 
                     } catch (BusinessException ex) {
 
-                        if (ex.getErrorCode()
-                                == ErrorCode.INSUFFICIENT_STOCK) {
+                        if (ex.getErrorCode() == ErrorCode.INSUFFICIENT_STOCK) {
 
                             insufficientStock.incrementAndGet();
 
@@ -130,171 +112,87 @@ class InventoryConcurrencyTest {
             startLatch.countDown();
 
             // 6. Wait for completion
-            boolean completed = doneLatch.await(
-                    60,
-                    TimeUnit.SECONDS
-            );
+            boolean completed = doneLatch.await(60, TimeUnit.SECONDS);
 
-            assertTrue(
-                    completed,
-                    "Concurrent test timed out"
-            );
+            assertTrue(completed, "Concurrent test timed out");
 
         } finally {
 
             executor.shutdownNow();
 
-            executor.awaitTermination(
-                    10,
-                    TimeUnit.SECONDS
-            );
+            executor.awaitTermination(10, TimeUnit.SECONDS);
         }
 
         // 7. Read final inventory
-        InventoryResponse result =
-                inventoryService.getByProductId(productId);
+        InventoryResponse result = inventoryService.getByProductId(productId);
 
-        long duration = TimeUnit.NANOSECONDS.toMillis(
-                System.nanoTime() - startTime
-        );
+        long duration = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startTime);
 
-        long overselling = Math.max(
-                0,
-                success.get() - initialStock
-        );
+        long overselling = Math.max(0, success.get() - initialStock);
 
-        long lostUpdate =
-                success.get() - result.reservedStock();
+        long lostUpdate = success.get() - result.reservedStock();
 
         // 8. Print results
         System.out.println("""
-
+                
                 ========================================
                     INVENTORY CONCURRENCY TEST
                 ========================================
                 """);
 
-        System.out.println(
-                "Initial stock     : " + initialStock
-        );
+        System.out.println("Initial stock     : " + initialStock);
 
-        System.out.println(
-                "Total customers   : " + totalCustomers
-        );
+        System.out.println("Total customers   : " + totalCustomers);
 
-        System.out.println(
-                "Success           : " + success.get()
-        );
+        System.out.println("Success           : " + success.get());
 
-        System.out.println(
-                "Insufficient stock: " + insufficientStock.get()
-        );
+        System.out.println("Insufficient stock: " + insufficientStock.get());
 
-        System.out.println(
-                "System errors     : " + errors.get()
-        );
+        System.out.println("System errors     : " + errors.get());
 
-        System.out.println(
-                "DB total stock    : " + result.totalStock()
-        );
+        System.out.println("DB total stock    : " + result.totalStock());
 
-        System.out.println(
-                "DB reserved stock : " + result.reservedStock()
-        );
+        System.out.println("DB reserved stock : " + result.reservedStock());
 
-        System.out.println(
-                "DB available stock: " + result.availableStock()
-        );
+        System.out.println("DB available stock: " + result.availableStock());
 
-        System.out.println(
-                "Overselling       : " + overselling
-        );
+        System.out.println("Overselling       : " + overselling);
 
-        System.out.println(
-                "Lost update       : " + lostUpdate
-        );
+        System.out.println("Lost update       : " + lostUpdate);
 
-        System.out.println(
-                "Duration          : " + duration + " ms"
-        );
+        System.out.println("Duration          : " + duration + " ms");
 
-        System.out.println(
-                "========================================"
-        );
+        System.out.println("========================================");
 
-        errorDetails.stream()
-                .limit(5)
-                .forEach(ex -> ex.printStackTrace(System.out));
+        errorDetails.stream().limit(5).forEach(ex -> ex.printStackTrace(System.out));
 
         // 9. Verify business invariants
-        assertAll(
-                "Inventory concurrency invariants",
+        assertAll("Inventory concurrency invariants",
 
-                () -> assertEquals(
-                        totalCustomers,
-                        success.get()
-                                + insufficientStock.get()
-                                + errors.get(),
-                        "Some requests were not counted"
-                ),
+                () -> assertEquals(totalCustomers, success.get() + insufficientStock.get() + errors.get(), "Some requests were not counted"),
 
-                () -> assertEquals(
-                        0,
-                        errors.get(),
-                        "Unexpected system errors"
-                ),
+                () -> assertEquals(0, errors.get(), "Unexpected system errors"),
 
-                () -> assertTrue(
-                        success.get() <= initialStock,
-                        "Overselling detected"
-                ),
+                () -> assertTrue(success.get() <= initialStock, "Overselling detected"),
 
-                () -> assertEquals(
-                        success.get(),
-                        result.reservedStock(),
-                        "Lost update detected"
-                ),
+                () -> assertEquals(success.get(), result.reservedStock(), "Lost update detected"),
 
-                () -> assertEquals(
-                        initialStock,
-                        result.totalStock(),
-                        "Total stock must not change"
-                ),
+                () -> assertEquals(initialStock, result.totalStock(), "Total stock must not change"),
 
-                () -> assertEquals(
-                        100,
-                        success.get(),
-                        "Exactly 100 requests should succeed"
-                ),
+                () -> assertEquals(100, success.get(), "Exactly 100 requests should succeed"),
 
-                () -> assertEquals(
-                        900,
-                        insufficientStock.get(),
-                        "Exactly 900 requests should be rejected"
-                ),
+                () -> assertEquals(900, insufficientStock.get(), "Exactly 900 requests should be rejected"),
 
-                () -> assertEquals(
-                        0,
-                        result.availableStock(),
-                        "Available stock must be zero"
-                )
-        );
+                () -> assertEquals(0, result.availableStock(), "Available stock must be zero"));
     }
 
     private UUID createProduct() {
 
         String sku = "TEST-" + UUID.randomUUID();
 
-        CreateProductRequest request =
-                new CreateProductRequest(
-                        sku,
-                        "Concurrency Test Product",
-                        "Product for concurrent inventory test",
-                        new BigDecimal("100000")
-                );
+        CreateProductRequest request = new CreateProductRequest(sku, "Concurrency Test Product", "Product for concurrent inventory test", new BigDecimal("100000"));
 
-        ProductResponse product =
-                productService.create(request);
+        ProductResponse product = productService.create(request);
 
         return product.id();
     }
