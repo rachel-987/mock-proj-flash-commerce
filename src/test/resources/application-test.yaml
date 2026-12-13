@@ -1,0 +1,26 @@
+spring:
+  datasource:
+    hikari:
+      # Limit database connections per test context.
+      maximum-pool-size: 5  # Tối đa 5 connections mỗi pool
+
+      # Avoid keeping unnecessary idle connections.
+      minimum-idle: 1   #Duy trì tối thiểu 1 idle connection trong điều kiện bình thường
+
+      # Maximum waiting time for a connection.
+      connection-timeout: 30000   #Thời gian chờ lấy connection từ pool
+
+      # Release unused idle connections.
+      idle-timeout: 60000   #Thời gian giữ các idle connection dư thừa
+
+  jpa:
+    show-sql: false
+
+app:
+  scheduling:
+    enabled: false
+
+logging:
+  level:
+    com.zaxxer.hikari: INFO
+    org.hibernate.SQL: OFF

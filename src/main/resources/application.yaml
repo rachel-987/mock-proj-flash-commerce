@@ -90,7 +90,7 @@ app:
 
   payment:
     processing:
-      enabled: false
+      enabled: true
 
     gateway:
       base-url: ${PAYMENT_GATEWAY_URL:http://localhost:8089}

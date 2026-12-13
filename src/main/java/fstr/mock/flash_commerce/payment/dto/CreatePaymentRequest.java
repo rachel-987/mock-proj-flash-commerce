@@ -1,4 +1,13 @@
 package fstr.mock.flash_commerce.payment.dto;
 
-public class CreatePaymentRequest {
+import jakarta.validation.constraints.NotNull;
+
+import java.util.UUID;
+
+/**
+ * Client request for paying an existing order.
+ * <p>
+ * The client must not provide the payment amount.
+ */
+public record CreatePaymentRequest(@NotNull UUID orderId) {
 }

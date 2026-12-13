@@ -75,6 +75,7 @@ public enum ErrorCode {
     ORDER_IDEMPOTENCY_CONFLICT("Idempotency key conflict"),
 
     ORDER_EXPIRED("Order payment expired"),
+
     ;
     private final String message;
 

@@ -150,6 +150,24 @@ public class FlashSaleService {
         return save(flashSale, now);
     }
 
+    /**
+     * Converts an existing flash sale reservation
+     * into a completed sale.
+     * <p>
+     * Must participate in the caller's transaction.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public FlashSaleResponse confirm(UUID id, long quantity) {
+
+        FlashSale flashSale = findFlashSaleForUpdate(id);
+
+        Instant now = clock.instant();
+
+        flashSale.confirm(quantity, now);
+
+        return save(flashSale, now);
+    }
+
     private FlashSale findFlashSale(UUID id) {
 
         return repository.findById(id).orElseThrow(() -> new BusinessException(ErrorCode.FLASH_SALE_NOT_FOUND));

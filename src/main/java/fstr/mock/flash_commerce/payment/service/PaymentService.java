@@ -133,16 +133,21 @@ public class PaymentService {
 
     private ClaimResult prepareAndClaim(UUID orderId) {
 
+        // 1. Serialize payment preparation using
+        //    the order's pessimistic write lock.
+        Optional<OrderPaymentSnapshot> lockedOrder = orderPaymentPort.findByOrderId(orderId);
+
+        // 2. Read payment after acquiring the order lock.
         Optional<Payment> existing = paymentRepository.findByOrderId(orderId);
 
-        // Existing non-pending payments must not
-        // trigger another independent charge.
+        // 3. Return existing non-pending payments.
         if (existing.isPresent() && !existing.get().canProcess()) {
 
             return new ClaimResult(existing.get(), false);
         }
 
-        OrderPaymentSnapshot order = loadPayableOrder(orderId);
+        // 4. Validate the trusted order snapshot.
+        OrderPaymentSnapshot order = loadPayableOrder(orderId, lockedOrder);
 
         Payment payment;
 
@@ -154,35 +159,37 @@ public class PaymentService {
 
         } else {
 
-            payment = Payment.create(order.orderId(), order.amount(), buildIdempotencyKey(orderId), now());
+            payment = Payment.create(
+
+                    order.orderId(),
+
+                    order.amount(),
+
+                    buildIdempotencyKey(orderId),
+
+                    now());
         }
 
-        // Update the domain state before persisting.
+        // 5. Protect the order reservation.
+        orderPaymentPort.claimForPayment(orderId);
+
+        // 6. Claim payment in the same transaction.
         payment.startProcessing(transitionTime(payment));
 
-        // INSERT a new PROCESSING payment,
-        // or UPDATE an existing PENDING payment.
-        //
-        // Database constraints and optimistic locking
-        // determine which concurrent worker wins.
         Payment saved = paymentRepository.save(payment);
 
         return new ClaimResult(saved, true);
     }
 
-    private OrderPaymentSnapshot loadPayableOrder(UUID orderId) {
+    private OrderPaymentSnapshot loadPayableOrder(UUID orderId, Optional<OrderPaymentSnapshot> lockedOrder) {
 
-        OrderPaymentSnapshot order = orderPaymentPort.findByOrderId(orderId)
-
-                .orElseThrow(() -> new PaymentException(ORDER_NOT_FOUND, "Order not found: " + orderId));
+        OrderPaymentSnapshot order = lockedOrder.orElseThrow(() -> new PaymentException(ORDER_NOT_FOUND, "Order not found: " + orderId));
 
         if (!orderId.equals(order.orderId())) {
-
             throw new PaymentException(INVALID_ORDER_SNAPSHOT, "Order snapshot identity mismatch");
         }
 
         if (!order.payable()) {
-
             throw new PaymentException(ORDER_NOT_PAYABLE, "Order is not eligible for payment");
         }
 
@@ -196,7 +203,6 @@ public class PaymentService {
         boolean currencyMatches = payment.getCurrency().equals(order.currency());
 
         if (!amountMatches || !currencyMatches) {
-
             throw new PaymentException(PAYMENT_AMOUNT_MISMATCH, "Payment does not match order snapshot");
         }
     }
@@ -282,12 +288,17 @@ public class PaymentService {
         }
     }
 
-    private PaymentResponse recordResult(UUID paymentId, PaymentGatewayResult result) {
+    private PaymentResponse recordResult(
+
+            UUID paymentId,
+
+            PaymentGatewayResult result
+
+    ) {
 
         Payment payment = loadPayment(paymentId);
 
-        // Never overwrite a confirmed terminal outcome
-        // with a later timeout or duplicate response.
+        // Do not overwrite a confirmed terminal state.
         if (payment.isSucceeded() || payment.isFailed() || payment.isRefunded()) {
 
             validateTerminalResult(payment, result);
@@ -304,28 +315,52 @@ public class PaymentService {
 
         switch (result.status()) {
 
-            case SUCCEEDED -> payment.succeed(result.transactionId(), timestamp);
+            case SUCCEEDED -> payment.succeed(
 
-            case FAILED -> payment.fail(result.reason(), timestamp);
+                    result.transactionId(),
+
+                    timestamp);
+
+            case FAILED -> payment.fail(
+
+                    result.reason(),
+
+                    timestamp);
 
             case UNKNOWN -> {
 
-                // An UNKNOWN result must not initiate
-                // another charge or reset the payment.
                 if (payment.isUnknown()) {
 
                     return PaymentResponse.from(payment);
                 }
 
-                payment.markUnknown(result.reason(), timestamp);
+                payment.markUnknown(
+
+                        result.reason(),
+
+                        timestamp);
             }
         }
 
+        // Persist the outcome and check optimistic
+        // locking before changing order reservations.
         Payment saved = paymentRepository.save(payment);
 
-        // Future Saga integration:
-        // Persist an outbox event in this same
-        // transaction when a terminal outcome changes.
+        // Complete the related order in the same
+        // local database transaction.
+        switch (saved.getStatus()) {
+
+            case SUCCEEDED -> orderPaymentPort.completePayment(saved.getOrderId());
+
+            case FAILED -> orderPaymentPort.failPayment(saved.getOrderId());
+
+            case UNKNOWN -> {
+                // Keep the reservation.
+                // Wait for reconciliation.
+            }
+
+            default -> throw new PaymentException(PAYMENT_CONFLICT, "Unexpected payment outcome");
+        }
 
         return PaymentResponse.from(saved);
     }

@@ -4,12 +4,34 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Output port for obtaining trusted order information.
+ * Output port for coordinating order payment operations.
  * <p>
- * The payment module does not depend directly on
- * OrderService, OrderRepository or OrderJpaEntity.
+ * All methods must participate in the caller's
+ * local database transaction.
  */
 public interface OrderPaymentPort {
 
+    /**
+     * Loads the order while holding a write lock
+     * until the current transaction completes.
+     */
     Optional<OrderPaymentSnapshot> findByOrderId(UUID orderId);
+
+    /**
+     * Protects the order reservation before
+     * invoking the external payment gateway.
+     */
+    void claimForPayment(UUID orderId);
+
+    /**
+     * Confirms an order and its reservations
+     * after a successful payment.
+     */
+    void completePayment(UUID orderId);
+
+    /**
+     * Cancels an order and releases reservations
+     * after a definitive payment failure.
+     */
+    void failPayment(UUID orderId);
 }

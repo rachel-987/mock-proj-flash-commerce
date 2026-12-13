@@ -50,16 +50,9 @@ public class OrderService {
 
     private final TransactionTemplate transactionTemplate;
 
-    public OrderService(
-            OrderRepository repository,
-            FlashSaleService flashSaleService,
-            InventoryService inventoryService,
-            Clock clock,
-            PlatformTransactionManager transactionManager,
+    public OrderService(OrderRepository repository, FlashSaleService flashSaleService, InventoryService inventoryService, Clock clock, PlatformTransactionManager transactionManager,
 
-            @Value("${app.order.payment-timeout:15m}")
-            Duration paymentTimeout
-    ) {
+                        @Value("${app.order.payment-timeout:15m}") Duration paymentTimeout) {
 
         this.repository = repository;
         this.flashSaleService = flashSaleService;
@@ -98,7 +91,7 @@ public class OrderService {
 
     /**
      * Claims an order before the external payment call.
-     *
+     * <p>
      * Uses the same transaction as PaymentService TX1.
      * The order and payment claims must commit together.
      */
@@ -140,6 +133,82 @@ public class OrderService {
         return OrderResponse.from(repository.save(order), now);
     }
 
+    /**
+     * Loads an order under a pessimistic write lock.
+     * <p>
+     * The lock remains held until the caller's
+     * transaction commits or rolls back.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<OrderResponse> findForPayment(UUID id) {
+
+        return repository.findByIdForUpdate(id)
+
+                .map(order -> OrderResponse.from(order, clock.instant()));
+    }
+
+    /**
+     * Completes a successfully charged order.
+     * <p>
+     * Order, flash sale and inventory changes must
+     * participate in the same local transaction.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public OrderResponse completePayment(UUID id) {
+
+        Order order = findOrderForUpdate(id);
+
+        Instant now = clock.instant();
+
+        // Idempotent completion.
+        if (order.getStatus() == Order.Status.PAID) {
+
+            return OrderResponse.from(order, now);
+        }
+
+        // Validate the domain transition before
+        // changing inventory or flash sale counters.
+        order.completePayment(now);
+
+        // Preserve the existing reservation lock order:
+        // Order -> FlashSale -> Inventory.
+        flashSaleService.confirm(order.getFlashSaleId(), order.getQuantity());
+
+        inventoryService.confirm(order.getProductId(), order.getQuantity());
+
+        Order saved = repository.save(order);
+
+        return OrderResponse.from(saved, now);
+    }
+
+    /**
+     * Cancels an order after a definitive
+     * gateway payment failure.
+     * <p>
+     * Never use this operation for UNKNOWN outcomes.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public OrderResponse failPayment(UUID id) {
+
+        Order order = findOrderForUpdate(id);
+
+        Instant now = clock.instant();
+
+        // Idempotent compensation.
+        if (order.getStatus() == Order.Status.CANCELLED) {
+
+            return OrderResponse.from(order, now);
+        }
+
+        order.failPayment(now);
+
+        releaseReservation(order);
+
+        Order saved = repository.save(order);
+
+        return OrderResponse.from(saved, now);
+    }
+
     @Transactional
     public boolean expire(UUID id) {
 
@@ -165,6 +234,7 @@ public class OrderService {
 
         return true;
     }
+
 
     private OrderResponse createInTransaction(CreateOrderRequest request, String idempotencyKey) {
 
@@ -212,16 +282,7 @@ public class OrderService {
 
         Instant now = clock.instant();
 
-        Order order = Order.create(
-                request.customerId(),
-                flashSale.id(),
-                flashSale.productId(),
-                idempotencyKey,
-                request.quantity(),
-                Money.of(flashSale.salePrice()),
-                paymentTimeout,
-                now
-        );
+        Order order = Order.create(request.customerId(), flashSale.id(), flashSale.productId(), idempotencyKey, request.quantity(), Money.of(flashSale.salePrice()), paymentTimeout, now);
 
         // 9. Persist Order
 
