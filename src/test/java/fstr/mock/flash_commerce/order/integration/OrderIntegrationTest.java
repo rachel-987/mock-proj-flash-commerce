@@ -48,6 +48,9 @@ import fstr.mock.flash_commerce.order.scheduler.OrderExpirationScheduler;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.IntConsumer;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.IllegalTransactionStateException;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -89,6 +92,9 @@ class OrderIntegrationTest {
 
     @Autowired
     private OrderExpirationScheduler expirationScheduler;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     @TestConfiguration
     static class ClockTestConfig {
@@ -906,6 +912,495 @@ class OrderIntegrationTest {
     }
 
 
+// ================================================
+// PAYMENT CLAIM INTEGRATION TESTS
+// ================================================
+
+    /**
+     * IT01 - Claim a real order and preserve
+     * its inventory and flash sale reservations.
+     */
+    @Test
+    void shouldClaimOrderForPayment() {
+
+        TestData data = createTestData(100, 50, 1);
+
+        OrderResponse order = createOrder(
+                data,
+                UUID.randomUUID(),
+                "PAYMENT-CLAIM"
+        );
+
+        OrderResponse claimed =
+                claimOrderForPayment(order.id());
+
+        assertEquals(
+                Order.Status.PAYMENT_PROCESSING,
+                claimed.status()
+        );
+
+        OrderResponse persisted =
+                orderService.getById(order.id());
+
+        assertEquals(
+                Order.Status.PAYMENT_PROCESSING,
+                persisted.status()
+        );
+
+        assertFalse(persisted.canPay());
+
+        assertReservationState(data, 100, 50, 1);
+    }
+
+    /**
+     * IT02 - Claim must run within an existing
+     * application transaction.
+     */
+    @Test
+    void shouldRequireTransactionForPaymentClaim() {
+
+        TestData data = createTestData(100, 50, 1);
+
+        OrderResponse order = createOrder(
+                data,
+                UUID.randomUUID(),
+                "CLAIM-NO-TX"
+        );
+
+        assertThrows(
+                IllegalTransactionStateException.class,
+                () -> orderService.claimForPayment(order.id())
+        );
+
+        assertEquals(
+                Order.Status.PENDING_PAYMENT,
+                orderService.getById(order.id()).status()
+        );
+
+        assertReservationState(data, 100, 50, 1);
+    }
+
+    /**
+     * IT03 - Claim must roll back with the
+     * caller's transaction.
+     */
+    @Test
+    void shouldRollbackOrderPaymentClaim() {
+
+        TestData data = createTestData(100, 50, 1);
+
+        OrderResponse order = createOrder(
+                data,
+                UUID.randomUUID(),
+                "CLAIM-ROLLBACK"
+        );
+
+        TransactionTemplate template =
+                new TransactionTemplate(transactionManager);
+
+        template.executeWithoutResult(status -> {
+
+            OrderResponse claimed =
+                    orderService.claimForPayment(order.id());
+
+            assertEquals(
+                    Order.Status.PAYMENT_PROCESSING,
+                    claimed.status()
+            );
+
+            status.setRollbackOnly();
+        });
+
+        OrderResponse persisted =
+                orderService.getById(order.id());
+
+        assertEquals(
+                Order.Status.PENDING_PAYMENT,
+                persisted.status()
+        );
+
+        assertTrue(persisted.canPay());
+
+        assertReservationState(data, 100, 50, 1);
+
+        System.out.println("""
+            
+            ========================================
+                ORDER PAYMENT CLAIM ROLLBACK TEST
+            ========================================
+            Claimed inside TX : PAYMENT_PROCESSING
+            Transaction result: ROLLBACK
+            Final DB status   : PENDING_PAYMENT
+            Reservation kept  : true
+            ========================================
+            """);
+    }
+
+    /**
+     * IT04 - Cancellation must not release
+     * a reservation while payment is processing.
+     */
+    @Test
+    void shouldNotCancelOrderDuringPaymentProcessing() {
+
+        TestData data = createTestData(100, 50, 1);
+
+        OrderResponse order = createOrder(
+                data,
+                UUID.randomUUID(),
+                "PROCESSING-CANCEL"
+        );
+
+        claimOrderForPayment(order.id());
+
+        BusinessException ex = assertThrows(
+                BusinessException.class,
+                () -> orderService.cancel(order.id())
+        );
+
+        assertEquals(
+                ErrorCode.INVALID_ORDER_STATE,
+                ex.getErrorCode()
+        );
+
+        assertEquals(
+                Order.Status.PAYMENT_PROCESSING,
+                orderService.getById(order.id()).status()
+        );
+
+        assertReservationState(data, 100, 50, 1);
+    }
+
+    /**
+     * IT05 - Normal order expiration must skip
+     * orders whose payments have already started.
+     */
+    @Test
+    void shouldNotExpireOrderDuringPaymentProcessing() {
+
+        TestData data = createTestData(100, 50, 1);
+
+        OrderResponse order = createOrder(
+                data,
+                UUID.randomUUID(),
+                "PROCESSING-EXPIRE"
+        );
+
+        claimOrderForPayment(order.id());
+
+        clock.setInstant(
+                order.expiresAt().plusSeconds(1)
+        );
+
+        boolean expired =
+                orderService.expire(order.id());
+
+        assertFalse(expired);
+
+        assertEquals(
+                Order.Status.PAYMENT_PROCESSING,
+                orderService.getById(order.id()).status()
+        );
+
+        assertReservationState(data, 100, 50, 1);
+    }
+
+    /**
+     * IT06 - Expiration queries must not return
+     * PAYMENT_PROCESSING orders.
+     */
+    @Test
+    void shouldExcludeProcessingOrdersFromExpirationQuery() {
+
+        TestData data = createTestData(100, 50, 1);
+
+        OrderResponse processing = createOrder(
+                data,
+                UUID.randomUUID(),
+                "PROCESSING-QUERY"
+        );
+
+        OrderResponse pending = createOrder(
+                data,
+                UUID.randomUUID(),
+                "PENDING-QUERY"
+        );
+
+        claimOrderForPayment(processing.id());
+
+        clock.setInstant(
+                pending.expiresAt().plusSeconds(1)
+        );
+
+        List<UUID> expiredIds =
+                orderService.findExpiredOrderIds(
+                        Integer.MAX_VALUE
+                );
+
+        assertFalse(
+                expiredIds.contains(processing.id())
+        );
+
+        assertTrue(
+                expiredIds.contains(pending.id())
+        );
+    }
+
+    /**
+     * IT07 - PAYMENT_PROCESSING orders must continue
+     * to count against customer purchase limits.
+     */
+    @Test
+    void shouldCountProcessingOrderAgainstPurchaseLimit() {
+
+        TestData data = createTestData(100, 50, 1);
+
+        UUID customerId = UUID.randomUUID();
+
+        OrderResponse first = createOrder(
+                data,
+                customerId,
+                "LIMIT-PAYMENT-001"
+        );
+
+        claimOrderForPayment(first.id());
+
+        long purchasedQuantity =
+                orderRepository.sumPurchasedQuantity(
+                        customerId,
+                        data.flashSaleId()
+                );
+
+        assertEquals(1, purchasedQuantity);
+
+        BusinessException ex = assertThrows(
+                BusinessException.class,
+                () -> createOrder(
+                        data,
+                        customerId,
+                        "LIMIT-PAYMENT-002"
+                )
+        );
+
+        assertEquals(
+                ErrorCode.FLASH_SALE_LIMIT_EXCEEDED,
+                ex.getErrorCode()
+        );
+
+        assertEquals(
+                1,
+                countOrders(data.flashSaleId())
+        );
+
+        assertReservationState(data, 100, 50, 1);
+
+        System.out.println("""
+            
+            ========================================
+                PAYMENT PROCESSING PURCHASE LIMIT
+            ========================================
+            Max per customer    : 1
+            Processing quantity : 1
+            Second order       : REJECTED
+            Purchase limit kept: true
+            ========================================
+            """);
+    }
+
+    /**
+     * IT08 - An order that has already expired
+     * cannot be claimed for payment.
+     */
+    @Test
+    void shouldRejectClaimForExpiredOrder() {
+
+        TestData data = createTestData(100, 50, 1);
+
+        OrderResponse order = createOrder(
+                data,
+                UUID.randomUUID(),
+                "EXPIRED-PAYMENT"
+        );
+
+        clock.setInstant(order.expiresAt());
+
+        assertTrue(orderService.expire(order.id()));
+
+        BusinessException ex = assertThrows(
+                BusinessException.class,
+                () -> claimOrderForPayment(order.id())
+        );
+
+        assertEquals(
+                ErrorCode.INVALID_ORDER_STATE,
+                ex.getErrorCode()
+        );
+
+        assertEquals(
+                Order.Status.EXPIRED,
+                orderService.getById(order.id()).status()
+        );
+
+        assertReservationState(data, 100, 50, 0);
+    }
+
+    /**
+     * IT09 - Payment must not claim an order
+     * whose deadline has elapsed, even when the
+     * expiration scheduler has not processed it yet.
+     */
+    @Test
+    void shouldRejectClaimAfterDeadlineBeforeSchedulerRuns() {
+
+        TestData data = createTestData(100, 50, 1);
+
+        OrderResponse order = createOrder(
+                data,
+                UUID.randomUUID(),
+                "UNPROCESSED-EXPIRED"
+        );
+
+        clock.setInstant(order.expiresAt());
+
+        BusinessException ex = assertThrows(
+                BusinessException.class,
+                () -> claimOrderForPayment(order.id())
+        );
+
+        assertEquals(
+                ErrorCode.ORDER_EXPIRED,
+                ex.getErrorCode()
+        );
+
+        assertEquals(
+                Order.Status.PENDING_PAYMENT,
+                orderService.getById(order.id()).status()
+        );
+
+        // Reservation is still present until the
+        // normal expiration transaction releases it.
+        assertReservationState(data, 100, 50, 1);
+    }
+
+    /**
+     * IT10 - Payment claim and cancellation
+     * compete for the same PostgreSQL row lock.
+     *
+     * Exactly one business operation must win.
+     */
+    @Test
+    void shouldPreventPaymentClaimAndCancelRaceCondition()
+            throws InterruptedException {
+
+        TestData data = createTestData(100, 50, 1);
+
+        OrderResponse order = createOrder(
+                data,
+                UUID.randomUUID(),
+                "PAYMENT-CANCEL-RACE"
+        );
+
+        AtomicInteger claimSuccess =
+                new AtomicInteger();
+
+        AtomicInteger cancelSuccess =
+                new AtomicInteger();
+
+        AtomicInteger rejected =
+                new AtomicInteger();
+
+        long duration = runLifecycleConcurrent(
+                2,
+                2,
+                index -> {
+
+                    try {
+
+                        if (index == 0) {
+
+                            claimOrderForPayment(order.id());
+
+                            claimSuccess.incrementAndGet();
+
+                        } else {
+
+                            orderService.cancel(order.id());
+
+                            cancelSuccess.incrementAndGet();
+                        }
+
+                    } catch (BusinessException ex) {
+
+                        if (ex.getErrorCode()
+                                == ErrorCode.INVALID_ORDER_STATE) {
+
+                            rejected.incrementAndGet();
+
+                        } else {
+
+                            throw ex;
+                        }
+                    }
+                }
+        );
+
+        OrderResponse persisted =
+                orderService.getById(order.id());
+
+        assertEquals(
+                1,
+                claimSuccess.get() + cancelSuccess.get()
+        );
+
+        assertEquals(
+                1,
+                rejected.get()
+        );
+
+        if (claimSuccess.get() == 1) {
+
+            assertEquals(
+                    Order.Status.PAYMENT_PROCESSING,
+                    persisted.status()
+            );
+
+            assertReservationState(
+                    data, 100, 50, 1
+            );
+
+        } else {
+
+            assertEquals(
+                    Order.Status.CANCELLED,
+                    persisted.status()
+            );
+
+            assertReservationState(
+                    data, 100, 50, 0
+            );
+        }
+
+        System.out.println("""
+            
+            ========================================
+                PAYMENT CLAIM VS CANCEL RACE TEST
+            ========================================
+            Concurrent operations : 2
+            Payment claim success : %d
+            Cancellation success  : %d
+            Rejected operations   : %d
+            Final order status    : %s
+            Duration              : %d ms
+            ========================================
+            """.formatted(
+                claimSuccess.get(),
+                cancelSuccess.get(),
+                rejected.get(),
+                persisted.status(),
+                duration
+        ));
+    }
+
 // ========================================
 // NEW TEST HELPERS
 // ========================================
@@ -1130,5 +1625,19 @@ class OrderIntegrationTest {
         result.errorDetails.stream().limit(5).forEach(Throwable::printStackTrace);
     }
 
+    /**
+     * Claims an order in an explicit transaction.
+     *
+     * OrderService.claimForPayment requires
+     * an existing transaction.
+     */
+    private OrderResponse claimOrderForPayment(UUID orderId) {
 
+        TransactionTemplate template =
+                new TransactionTemplate(transactionManager);
+
+        return template.execute(
+                status -> orderService.claimForPayment(orderId)
+        );
+    }
 }

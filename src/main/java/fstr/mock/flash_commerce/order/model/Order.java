@@ -11,9 +11,9 @@ import java.time.Instant;
 import java.util.UUID;
 
 public class Order extends BaseEntity {
-
     public enum Status {
         PENDING_PAYMENT,
+        PAYMENT_PROCESSING,
         PAID,
         CANCELLED,
         EXPIRED
@@ -48,12 +48,10 @@ public class Order extends BaseEntity {
             Instant expiresAt,
             Instant paidAt,
             Instant createdAt,
-            Instant updatedAt
-    ) {
+            Instant updatedAt) {
         super(id, createdAt, updatedAt);
 
         if (customerId == null || flashSaleId == null || productId == null || status == null) {
-
             throw new BusinessException(ErrorCode.INVALID_ORDER_STATE);
         }
 
@@ -63,13 +61,7 @@ public class Order extends BaseEntity {
 
         validatePrice(unitPrice);
 
-        validateTimeState(
-                status,
-                expiresAt,
-                paidAt,
-                createdAt,
-                updatedAt
-        );
+        validateTimeState(status, expiresAt, paidAt, createdAt, updatedAt);
 
         this.customerId = customerId;
         this.flashSaleId = flashSaleId;
@@ -98,10 +90,8 @@ public class Order extends BaseEntity {
             long quantity,
             Money unitPrice,
             Duration paymentTimeout,
-            Instant now
-    ) {
+            Instant now) {
         if (paymentTimeout == null || paymentTimeout.isNegative() || paymentTimeout.isZero()) {
-
             throw new BusinessException(ErrorCode.INVALID_ORDER_TIME);
         }
 
@@ -117,8 +107,7 @@ public class Order extends BaseEntity {
                 now.plus(paymentTimeout),
                 null,
                 now,
-                now
-        );
+                now);
     }
 
     public static Order restore(
@@ -133,8 +122,7 @@ public class Order extends BaseEntity {
             Instant expiresAt,
             Instant paidAt,
             Instant createdAt,
-            Instant updatedAt
-    ) {
+            Instant updatedAt) {
         return new Order(
                 id,
                 customerId,
@@ -147,8 +135,27 @@ public class Order extends BaseEntity {
                 expiresAt,
                 paidAt,
                 createdAt,
-                updatedAt
-        );
+                updatedAt);
+    }
+
+    /**
+     * Claims the order for payment processing.
+     * <p>
+     * Payment must start before the reservation expires.
+     * Once claimed, normal cancellation and expiration
+     * must not release the reservation.
+     */
+    public void startPayment(Instant now) {
+
+        ensurePendingPayment();
+
+        if (isExpired(now)) {
+            throw new BusinessException(ErrorCode.ORDER_EXPIRED);
+        }
+
+        markUpdated(now);
+
+        this.status = Status.PAYMENT_PROCESSING;
     }
 
     public void markPaid(Instant now) {
@@ -164,6 +171,42 @@ public class Order extends BaseEntity {
         this.status = Status.PAID;
 
         this.paidAt = now;
+    }
+
+    /**
+     * Completes an already claimed payment.
+     * <p>
+     * The payment may complete after the original
+     * reservation deadline because the order was claimed
+     * before that deadline.
+     */
+    public void completePayment(Instant now) {
+
+        ensurePaymentProcessing();
+
+        markUpdated(now);
+
+        this.status = Status.PAID;
+
+        this.paidAt = now;
+    }
+
+    /**
+     * Cancels an order after a definitive payment failure.
+     * <p>
+     * This method must not be called for a timeout
+     * or an uncertain gateway outcome.
+     * <p>
+     * The application layer is responsible for releasing
+     * inventory and flash sale reservations.
+     */
+    public void failPayment(Instant now) {
+
+        ensurePaymentProcessing();
+
+        markUpdated(now);
+
+        this.status = Status.CANCELLED;
     }
 
     public void cancel(Instant now) {
@@ -234,26 +277,38 @@ public class Order extends BaseEntity {
         return Money.of(amount);
     }
 
-    private static void validateTimeState(Status status, Instant expiresAt, Instant paidAt, Instant createdAt, Instant updatedAt) {
-        if (expiresAt == null || !expiresAt.isAfter(createdAt)) {
+    private static void validateTimeState(
+            Status status,
+            Instant expiresAt,
+            Instant paidAt,
+            Instant createdAt,
+            Instant updatedAt
+    ) {
 
+        if (expiresAt == null || !expiresAt.isAfter(createdAt)) {
             throw new BusinessException(ErrorCode.INVALID_ORDER_TIME);
         }
 
         if (status == Status.PAID) {
-
-            if (paidAt == null || paidAt.isBefore(createdAt) || !paidAt.isBefore(expiresAt) || paidAt.isAfter(updatedAt)) {
-
+            if (paidAt == null || paidAt.isBefore(createdAt) || paidAt.isAfter(updatedAt)) {
                 throw new BusinessException(ErrorCode.INVALID_ORDER_STATE);
             }
 
         } else if (paidAt != null) {
-
             throw new BusinessException(ErrorCode.INVALID_ORDER_STATE);
         }
 
         if (status == Status.EXPIRED && updatedAt.isBefore(expiresAt)) {
+            throw new BusinessException(ErrorCode.INVALID_ORDER_STATE);
+        }
+    }
 
+    public boolean isPaymentProcessing() {
+        return status == Status.PAYMENT_PROCESSING;
+    }
+
+    private void ensurePaymentProcessing() {
+        if (!isPaymentProcessing()) {
             throw new BusinessException(ErrorCode.INVALID_ORDER_STATE);
         }
     }

@@ -96,6 +96,30 @@ public class OrderService {
         }
     }
 
+    /**
+     * Claims an order before the external payment call.
+     *
+     * Uses the same transaction as PaymentService TX1.
+     * The order and payment claims must commit together.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public OrderResponse claimForPayment(UUID id) {
+
+        // Acquire the same row lock used by
+        // cancellation and expiration.
+        Order order = findOrderForUpdate(id);
+
+        Instant now = clock.instant();
+
+        // Validate state and reservation deadline.
+        order.startPayment(now);
+
+        // Persist the claimed order.
+        Order saved = repository.save(order);
+
+        return OrderResponse.from(saved, now);
+    }
+
     @Transactional
     public OrderResponse cancel(UUID id) {
 
@@ -306,7 +330,6 @@ public class OrderService {
     }
 
     private Order findOrderForUpdate(UUID id) {
-
         return repository.findByIdForUpdate(id).orElseThrow(() -> new BusinessException(ErrorCode.ORDER_NOT_FOUND));
     }
 

@@ -70,8 +70,14 @@ public class OrderPersistenceAdapter implements OrderRepository {
 
     @Override
     public long sumPurchasedQuantity(UUID customerId, UUID flashSaleId) {
-
-        return jpaRepository.sumPurchasedQuantity(customerId, flashSaleId, List.of(Order.Status.PENDING_PAYMENT, Order.Status.PAID));
+        return jpaRepository.sumPurchasedQuantity(
+                customerId,
+                flashSaleId,
+                List.of(
+                        Order.Status.PENDING_PAYMENT,
+                        Order.Status.PAYMENT_PROCESSING,
+                        Order.Status.PAID
+                ));
     }
 
     @Override
