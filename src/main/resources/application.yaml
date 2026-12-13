@@ -87,3 +87,11 @@ app:
     logging:
       level:
         fstr.mock.flash_commerce.catalog.cache: DEBUG
+
+
+
+  payment:
+    gateway:
+      base-url: ${PAYMENT_GATEWAY_URL:http://localhost:8089}
+      connect-timeout: 1s
+      read-timeout: 2s
