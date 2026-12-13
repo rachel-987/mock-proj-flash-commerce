@@ -12,9 +12,12 @@ import fstr.mock.flash_commerce.catalog.service.ProductQueryService;
 import fstr.mock.flash_commerce.shared.exception.BusinessException;
 import fstr.mock.flash_commerce.shared.exception.ErrorCode;
 
+import fstr.mock.flash_commerce.catalog.cache.RedisProductCacheAdapter;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.test.context.bean.override.convention.TestBean;
 import jakarta.persistence.EntityManagerFactory;
 import org.springframework.context.ApplicationEventPublisher;
-import fstr.mock.flash_commerce.catalog.event.ProductChangedEvent;
 
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
@@ -46,7 +49,17 @@ import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-@SpringBootTest(properties = {"app.scheduling.enabled=false", "app.cache.product.ttl=5m", "spring.jpa.show-sql=false", "spring.jpa.properties.hibernate.generate_statistics=true", "logging.level.org.hibernate.SQL=OFF", "logging.level.org.hibernate.stat=OFF", "logging.level.fstr.mock.flash_commerce.catalog.cache=INFO", "app.cache.product.ttl-jitter=60s", "app.cache.product.negative-ttl=30s"})
+@SpringBootTest(properties = {
+        "app.scheduling.enabled=false",
+        "app.cache.product.ttl=5m",
+        "spring.jpa.show-sql=false",
+        "spring.jpa.properties.hibernate.generate_statistics=true",
+        "logging.level.org.hibernate.SQL=OFF",
+        "logging.level.org.hibernate.stat=OFF",
+        "logging.level.fstr.mock.flash_commerce.catalog.cache=INFO",
+        "app.cache.product.ttl-jitter=60s",
+        "app.cache.product.negative-ttl=30s",
+        "app.cache.product.local.enabled=false",})
 class ProductCacheIntegrationTest {
 
     private static final BigDecimal ORIGINAL_PRICE = new BigDecimal("18000000");
