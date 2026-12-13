@@ -59,7 +59,8 @@ import static org.junit.jupiter.api.Assertions.*;
         "logging.level.fstr.mock.flash_commerce.catalog.cache=INFO",
         "app.cache.product.ttl-jitter=60s",
         "app.cache.product.negative-ttl=30s",
-        "app.cache.product.local.enabled=false",})
+        "app.cache.product.local.enabled=false",
+        "app.cache.product.invalidation.enabled=false"})
 class ProductCacheIntegrationTest {
 
     private static final BigDecimal ORIGINAL_PRICE = new BigDecimal("18000000");

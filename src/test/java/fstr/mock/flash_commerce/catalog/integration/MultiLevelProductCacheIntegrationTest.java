@@ -61,7 +61,8 @@ import static org.mockito.Mockito.*;
 
         "spring.jpa.show-sql=false", "spring.jpa.properties.hibernate.generate_statistics=true",
 
-        "logging.level.org.hibernate.SQL=OFF", "logging.level.org.hibernate.stat=OFF", "logging.level.fstr.mock.flash_commerce.catalog.cache=INFO"})
+        "logging.level.org.hibernate.SQL=OFF", "logging.level.org.hibernate.stat=OFF", "logging.level.fstr.mock.flash_commerce.catalog.cache=INFO",
+        "app.cache.product.invalidation.enabled=false",})
 class MultiLevelProductCacheIntegrationTest {
 
     @Autowired
