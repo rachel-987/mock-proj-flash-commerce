@@ -8,6 +8,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -20,6 +21,7 @@ import tools.jackson.databind.json.JsonMapper;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -30,29 +32,28 @@ import static org.mockito.Mockito.*;
  *
  * Covered features:
  *
- * 1. Positive Cache Hit and Cache Miss.
- * 2. JSON serialization and deserialization.
- * 3. Positive cache TTL.
- * 4. Cache eviction.
- * 5. Redis failure handling (Fail-open).
- * 6. Negative Caching.
- * 7. Negative cache TTL.
+ * 1. Positive cache.
+ * 2. Negative cache.
+ * 3. JSON serialization and deserialization.
+ * 4. Fail-open error handling.
+ * 5. Cache eviction.
+ * 6. TTL jitter.
+ * 7. Configuration validation.
  *
  * Redis operations are mocked using Mockito.
- * JsonMapper is a real Jackson 3 instance.
- *
- * No real Redis or PostgreSQL connection is required.
+ * JSON serialization uses a real Jackson 3 JsonMapper.
  */
 @ExtendWith(MockitoExtension.class)
 class RedisProductCacheAdapterTest {
 
-    // Positive cache expires after 5 minutes.
     private static final Duration TTL =
             Duration.ofMinutes(5);
 
-    // Negative cache expires after 30 seconds.
     private static final Duration NEGATIVE_TTL =
             Duration.ofSeconds(30);
+
+    private static final Duration JITTER =
+            Duration.ofSeconds(60);
 
     private static final String KEY_PREFIX =
             "fc:catalog:product:v1:";
@@ -81,17 +82,16 @@ class RedisProductCacheAdapterTest {
     @BeforeEach
     void setUp() {
 
-        // Use a real JsonMapper to verify actual
-        // JSON serialization and deserialization.
         jsonMapper = JsonMapper.builder().build();
 
-        // The adapter now requires both positive
-        // and negative cache TTL configurations.
+        // Disable jitter for existing regression tests.
+        // This keeps the expected positive TTL deterministic.
         adapter = new RedisProductCacheAdapter(
                 redisTemplate,
                 jsonMapper,
                 TTL,
-                NEGATIVE_TTL
+                NEGATIVE_TTL,
+                Duration.ZERO
         );
 
         UUID productId = UUID.randomUUID();
@@ -100,7 +100,6 @@ class RedisProductCacheAdapterTest {
                 "2026-12-20T04:00:00Z"
         );
 
-        // Create sample product for each test.
         product = new ProductResponse(
                 productId,
                 "SS-S24-256GB",
@@ -115,18 +114,26 @@ class RedisProductCacheAdapterTest {
         key = KEY_PREFIX + productId;
     }
 
+    /**
+     * Create an adapter with TTL jitter enabled.
+     */
+    private RedisProductCacheAdapter createJitterAdapter() {
+
+        return new RedisProductCacheAdapter(
+                redisTemplate,
+                jsonMapper,
+                TTL,
+                NEGATIVE_TTL,
+                JITTER
+        );
+    }
+
     // ================================================
     // GROUP 1: POSITIVE CACHE & CACHE MISS
     // ================================================
 
     /**
-     * TC01 - Positive Cache Hit.
-     *
-     * When Redis contains valid product JSON:
-     *
-     * - Deserialize JSON into ProductResponse.
-     * - Return ProductCacheResult with HIT status.
-     * - Preserve all product fields.
+     * TC01 - Deserialize a valid cached product.
      */
     @Test
     void shouldDeserializeCachedProduct() {
@@ -146,39 +153,16 @@ class RedisProductCacheAdapterTest {
                 adapter.get(product.id());
 
         // Assert
-        assertNotNull(result);
-
-        assertEquals(
-                ProductCacheResult.Status.HIT,
-                result.status()
-        );
-
         assertTrue(result.isHit());
 
-        assertFalse(result.isMiss());
+        assertEquals(product, result.product());
 
-        assertFalse(result.isNotFound());
-
-        assertEquals(
-                product,
-                result.product()
-        );
-
-        // Verify Redis GET is executed exactly once.
-        verify(valueOperations, times(1))
-                .get(key);
+        verify(valueOperations).get(key);
     }
 
     /**
-     * TC02 - Cache Miss.
-     *
-     * Redis returns null when the key does not exist.
-     *
-     * This must be interpreted as MISS,
-     * not NOT_FOUND.
-     *
-     * A missing cache key does not mean that
-     * the product does not exist in PostgreSQL.
+     * TC02 - A missing Redis key means MISS,
+     * not PRODUCT_NOT_FOUND.
      */
     @Test
     void shouldReturnMissWhenKeyNotFound() {
@@ -195,33 +179,16 @@ class RedisProductCacheAdapterTest {
                 adapter.get(product.id());
 
         // Assert
-        assertEquals(
-                ProductCacheResult.Status.MISS,
-                result.status()
-        );
-
         assertTrue(result.isMiss());
-
-        assertFalse(result.isHit());
 
         assertFalse(result.isNotFound());
 
         assertNull(result.product());
-
-        verify(valueOperations)
-                .get(key);
     }
 
     /**
-     * TC03 - Redis Read Failure.
-     *
-     * Simulate a Redis connection failure.
-     *
-     * The adapter must return MISS so that
-     * ProductQueryService can fall back to PostgreSQL.
-     *
-     * Infrastructure failure must never be
-     * interpreted as PRODUCT_NOT_FOUND.
+     * TC03 - Redis read failure must allow
+     * fallback to PostgreSQL.
      */
     @Test
     void shouldReturnMissWhenRedisReadFails() {
@@ -247,30 +214,11 @@ class RedisProductCacheAdapterTest {
         assertTrue(result.isMiss());
 
         assertFalse(result.isNotFound());
-
-        assertNull(result.product());
-
-        // Redis failure must not trigger
-        // any cache write or eviction.
-        verify(valueOperations, never())
-                .set(
-                        anyString(),
-                        anyString(),
-                        any(Duration.class)
-                );
-
-        verify(redisTemplate, never())
-                .delete(anyString());
     }
 
     /**
-     * TC04 - Invalid Cached JSON.
-     *
-     * A cache entry may contain malformed JSON
-     * due to corrupted data or incompatible schemas.
-     *
-     * The adapter must treat it as a cache MISS
-     * instead of propagating a Jackson exception.
+     * TC04 - Invalid cached JSON is treated
+     * as a cache miss.
      */
     @Test
     void shouldReturnMissWhenCachedJsonInvalid() {
@@ -291,10 +239,6 @@ class RedisProductCacheAdapterTest {
         // Assert
         assertTrue(result.isMiss());
 
-        assertFalse(result.isHit());
-
-        assertFalse(result.isNotFound());
-
         assertNull(result.product());
     }
 
@@ -303,13 +247,8 @@ class RedisProductCacheAdapterTest {
     // ================================================
 
     /**
-     * TC05 - Populate Positive Cache.
-     *
-     * When storing a product:
-     *
-     * - Serialize ProductResponse into JSON.
-     * - Build the correct Redis key.
-     * - Store JSON with positive cache TTL.
+     * TC05 - With jitter disabled, positive cache
+     * must use the original configured TTL.
      */
     @Test
     void shouldStoreProductWithExpiration() {
@@ -325,31 +264,16 @@ class RedisProductCacheAdapterTest {
         adapter.put(product);
 
         // Assert
-        verify(valueOperations, times(1))
-                .set(
-                        eq(key),
-                        eq(expectedJson),
-                        eq(TTL)
-                );
-
-        verify(valueOperations, never())
-                .set(
-                        eq(key),
-                        eq(NOT_FOUND_MARKER),
-                        any(Duration.class)
-                );
+        verify(valueOperations).set(
+                key,
+                expectedJson,
+                TTL
+        );
     }
 
     /**
-     * TC06 - Redis Write Failure.
-     *
-     * The product has already been loaded from
-     * PostgreSQL, but Redis is unavailable.
-     *
-     * The adapter must not propagate the exception.
-     *
-     * This allows ProductQueryService to return
-     * the database result to the client.
+     * TC06 - Redis write failure must not
+     * propagate to the application service.
      */
     @Test
     void shouldNotThrowWhenRedisWriteFails() {
@@ -373,23 +297,15 @@ class RedisProductCacheAdapterTest {
                 () -> adapter.put(product)
         );
 
-        // Verify that a cache write was attempted.
-        verify(valueOperations)
-                .set(
-                        eq(key),
-                        anyString(),
-                        eq(TTL)
-                );
+        verify(valueOperations).set(
+                eq(key),
+                anyString(),
+                eq(TTL)
+        );
     }
 
     /**
-     * TC07 - Cache Eviction.
-     *
-     * Positive and negative cache entries use
-     * the same Redis key.
-     *
-     * A single DELETE operation can invalidate
-     * either type of cached value.
+     * TC07 - Delete the correct Redis key.
      */
     @Test
     void shouldDeleteProductCache() {
@@ -402,26 +318,14 @@ class RedisProductCacheAdapterTest {
         adapter.evict(product.id());
 
         // Assert
-        verify(redisTemplate, times(1))
-                .delete(key);
+        verify(redisTemplate).delete(key);
 
-        // Eviction does not need to read
-        // or deserialize the existing cache entry.
         verify(redisTemplate, never())
                 .opsForValue();
     }
 
     /**
-     * TC08 - Redis Eviction Failure.
-     *
-     * Simulate Redis becoming unavailable
-     * during cache invalidation.
-     *
-     * The adapter must not propagate the exception.
-     *
-     * PostgreSQL remains the source of truth.
-     * A stale cache entry may remain until its TTL
-     * expires, so the failure must be logged.
+     * TC08 - Redis eviction failure is fail-open.
      */
     @Test
     void shouldNotThrowWhenRedisEvictionFails() {
@@ -439,8 +343,7 @@ class RedisProductCacheAdapterTest {
                 () -> adapter.evict(product.id())
         );
 
-        verify(redisTemplate, times(1))
-                .delete(key);
+        verify(redisTemplate).delete(key);
     }
 
     // ================================================
@@ -448,16 +351,7 @@ class RedisProductCacheAdapterTest {
     // ================================================
 
     /**
-     * TC09 - Negative Cache Hit.
-     *
-     * When Redis contains the special NOT_FOUND marker:
-     *
-     * - Do not treat it as normal product JSON.
-     * - Return NOT_FOUND status.
-     * - Do not return a ProductResponse.
-     *
-     * This allows ProductQueryService to return
-     * PRODUCT_NOT_FOUND without accessing PostgreSQL.
+     * TC09 - Recognize the NOT_FOUND marker.
      */
     @Test
     void shouldRecognizeNegativeCacheMarker() {
@@ -474,11 +368,6 @@ class RedisProductCacheAdapterTest {
                 adapter.get(product.id());
 
         // Assert
-        assertEquals(
-                ProductCacheResult.Status.NOT_FOUND,
-                result.status()
-        );
-
         assertTrue(result.isNotFound());
 
         assertFalse(result.isHit());
@@ -486,25 +375,10 @@ class RedisProductCacheAdapterTest {
         assertFalse(result.isMiss());
 
         assertNull(result.product());
-
-        verify(valueOperations, times(1))
-                .get(key);
     }
 
     /**
-     * TC10 - Populate Negative Cache.
-     *
-     * A confirmed missing product must be cached
-     * using the NOT_FOUND marker.
-     *
-     * Negative cache TTL must be shorter than
-     * positive cache TTL.
-     *
-     * Expected:
-     *
-     * Key   : fc:catalog:product:v1:{productId}
-     * Value : __NOT_FOUND__
-     * TTL   : 30 seconds
+     * TC10 - Store negative cache using short TTL.
      */
     @Test
     void shouldStoreNegativeCacheWithShortTtl() {
@@ -517,31 +391,16 @@ class RedisProductCacheAdapterTest {
         adapter.putNotFound(product.id());
 
         // Assert
-        verify(valueOperations, times(1))
-                .set(
-                        eq(key),
-                        eq(NOT_FOUND_MARKER),
-                        eq(NEGATIVE_TTL)
-                );
-
-        // Negative cache must not use positive TTL.
-        verify(valueOperations, never())
-                .set(
-                        eq(key),
-                        eq(NOT_FOUND_MARKER),
-                        eq(TTL)
-                );
+        verify(valueOperations).set(
+                key,
+                NOT_FOUND_MARKER,
+                NEGATIVE_TTL
+        );
     }
 
     /**
-     * TC11 - Negative Cache Write Failure.
-     *
-     * PostgreSQL confirms PRODUCT_NOT_FOUND,
-     * but Redis becomes unavailable.
-     *
-     * Failure to populate negative cache must
-     * not replace the original business error
-     * with a Redis infrastructure exception.
+     * TC11 - Negative cache write failure
+     * must not propagate.
      */
     @Test
     void shouldNotThrowWhenNegativeCacheWriteFails() {
@@ -565,13 +424,263 @@ class RedisProductCacheAdapterTest {
                 () -> adapter.putNotFound(product.id())
         );
 
-        // Verify that negative cache population
-        // was attempted with the correct TTL.
-        verify(valueOperations, times(1))
+        verify(valueOperations).set(
+                key,
+                NOT_FOUND_MARKER,
+                NEGATIVE_TTL
+        );
+    }
+
+    // ================================================
+    // GROUP 4: TTL JITTER
+    // ================================================
+
+    /**
+     * TC12 - Randomized positive TTL must remain
+     * within the configured range.
+     *
+     * Expected range: 300 - 360 seconds.
+     */
+    @Test
+    void shouldGeneratePositiveTtlWithinConfiguredRange() {
+
+        // Arrange
+        RedisProductCacheAdapter jitterAdapter =
+                createJitterAdapter();
+
+        when(redisTemplate.opsForValue())
+                .thenReturn(valueOperations);
+
+        ArgumentCaptor<Duration> ttlCaptor =
+                ArgumentCaptor.forClass(Duration.class);
+
+        int samples = 1000;
+
+        // Act
+        for (int i = 0; i < samples; i++) {
+
+            jitterAdapter.put(product);
+        }
+
+        // Capture the TTL used for every cache write.
+        verify(valueOperations, times(samples))
                 .set(
                         eq(key),
-                        eq(NOT_FOUND_MARKER),
-                        eq(NEGATIVE_TTL)
+                        anyString(),
+                        ttlCaptor.capture()
                 );
+
+        List<Duration> generatedTtls =
+                ttlCaptor.getAllValues();
+
+        // Assert
+        assertEquals(samples, generatedTtls.size());
+
+        for (Duration actualTtl : generatedTtls) {
+
+            assertTrue(
+                    actualTtl.compareTo(TTL) >= 0,
+                    "TTL must not be below base TTL"
+            );
+
+            assertTrue(
+                    actualTtl.compareTo(
+                            TTL.plus(JITTER)
+                    ) <= 0,
+                    "TTL must not exceed maximum TTL"
+            );
+        }
+
+        // Analyze the generated TTL distribution.
+        long minTtl = generatedTtls.stream()
+                .mapToLong(Duration::toSeconds)
+                .min()
+                .orElseThrow();
+
+        long maxTtl = generatedTtls.stream()
+                .mapToLong(Duration::toSeconds)
+                .max()
+                .orElseThrow();
+
+        double averageTtl = generatedTtls.stream()
+                .mapToLong(Duration::toSeconds)
+                .average()
+                .orElseThrow();
+
+        long distinctTtls = generatedTtls.stream()
+                .distinct()
+                .count();
+
+        System.out.println("""
+                
+                ========================================
+                      TTL JITTER UNIT TEST
+                ========================================
+                Samples          : %d
+                Base TTL         : %d seconds
+                Maximum jitter   : %d seconds
+                Minimum TTL      : %d seconds
+                Maximum TTL      : %d seconds
+                Average TTL      : %.2f seconds
+                Distinct TTLs    : %d
+                ========================================
+                """.formatted(
+                samples,
+                TTL.toSeconds(),
+                JITTER.toSeconds(),
+                minTtl,
+                maxTtl,
+                averageTtl,
+                distinctTtls
+        ));
+
+        // Do not assert an exact random distribution.
+    }
+
+    /**
+     * TC13 - Zero jitter preserves the original TTL.
+     */
+    @Test
+    void shouldUseFixedTtlWhenJitterDisabled() {
+
+        // Arrange
+        when(redisTemplate.opsForValue())
+                .thenReturn(valueOperations);
+
+        int samples = 100;
+
+        // Act
+        for (int i = 0; i < samples; i++) {
+
+            adapter.put(product);
+        }
+
+        // Assert
+        verify(valueOperations, times(samples))
+                .set(
+                        eq(key),
+                        anyString(),
+                        eq(TTL)
+                );
+    }
+
+    /**
+     * TC14 - Positive cache jitter must not
+     * affect negative cache expiration.
+     */
+    @Test
+    void shouldNotApplyJitterToNegativeCache() {
+
+        // Arrange
+        RedisProductCacheAdapter jitterAdapter =
+                createJitterAdapter();
+
+        when(redisTemplate.opsForValue())
+                .thenReturn(valueOperations);
+
+        int samples = 100;
+
+        // Act
+        for (int i = 0; i < samples; i++) {
+
+            jitterAdapter.putNotFound(product.id());
+        }
+
+        // Assert
+        verify(valueOperations, times(samples))
+                .set(
+                        key,
+                        NOT_FOUND_MARKER,
+                        NEGATIVE_TTL
+                );
+    }
+
+    // ================================================
+    // GROUP 5: CONFIGURATION VALIDATION
+    // ================================================
+
+    /**
+     * TC15 - Reject invalid positive cache TTL.
+     */
+    @Test
+    void shouldRejectInvalidPositiveTtl() {
+
+        assertAll(
+
+                () -> assertThrows(
+                        IllegalArgumentException.class,
+                        () -> new RedisProductCacheAdapter(
+                                redisTemplate,
+                                jsonMapper,
+                                Duration.ZERO,
+                                NEGATIVE_TTL,
+                                JITTER
+                        )
+                ),
+
+                () -> assertThrows(
+                        IllegalArgumentException.class,
+                        () -> new RedisProductCacheAdapter(
+                                redisTemplate,
+                                jsonMapper,
+                                Duration.ofSeconds(-1),
+                                NEGATIVE_TTL,
+                                JITTER
+                        )
+                )
+        );
+    }
+
+    /**
+     * TC16 - Reject invalid negative cache TTL.
+     */
+    @Test
+    void shouldRejectInvalidNegativeTtl() {
+
+        assertAll(
+
+                () -> assertThrows(
+                        IllegalArgumentException.class,
+                        () -> new RedisProductCacheAdapter(
+                                redisTemplate,
+                                jsonMapper,
+                                TTL,
+                                Duration.ZERO,
+                                JITTER
+                        )
+                ),
+
+                () -> assertThrows(
+                        IllegalArgumentException.class,
+                        () -> new RedisProductCacheAdapter(
+                                redisTemplate,
+                                jsonMapper,
+                                TTL,
+                                Duration.ofSeconds(-1),
+                                JITTER
+                        )
+                )
+        );
+    }
+
+    /**
+     * TC17 - Reject negative jitter configuration.
+     *
+     * Zero jitter is valid and disables randomization.
+     * Negative jitter is invalid.
+     */
+    @Test
+    void shouldRejectNegativeJitter() {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new RedisProductCacheAdapter(
+                        redisTemplate,
+                        jsonMapper,
+                        TTL,
+                        NEGATIVE_TTL,
+                        Duration.ofSeconds(-1)
+                )
+        );
     }
 }

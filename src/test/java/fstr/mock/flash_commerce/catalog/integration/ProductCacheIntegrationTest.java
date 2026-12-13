@@ -20,7 +20,7 @@ import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
 
 import java.time.Instant;
-import java.util.Date;
+import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.IntConsumer;
 
@@ -41,15 +41,12 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-@SpringBootTest(properties = {"app.scheduling.enabled=false", "app.cache.product.ttl=5m", "spring.jpa.show-sql=false", "spring.jpa.properties.hibernate.generate_statistics=true", "logging.level.org.hibernate.SQL=OFF", "logging.level.org.hibernate.stat=OFF", "logging.level.fstr.mock.flash_commerce.catalog.cache=INFO"})
+@SpringBootTest(properties = {"app.scheduling.enabled=false", "app.cache.product.ttl=5m", "spring.jpa.show-sql=false", "spring.jpa.properties.hibernate.generate_statistics=true", "logging.level.org.hibernate.SQL=OFF", "logging.level.org.hibernate.stat=OFF", "logging.level.fstr.mock.flash_commerce.catalog.cache=INFO", "app.cache.product.ttl-jitter=60s", "app.cache.product.negative-ttl=30s"})
 class ProductCacheIntegrationTest {
 
     private static final BigDecimal ORIGINAL_PRICE = new BigDecimal("18000000");
@@ -229,7 +226,7 @@ class ProductCacheIntegrationTest {
 
         assertTrue(ttl > 0);
 
-        assertTrue(ttl <= 300);
+        assertTrue(ttl <= 360);
 
         System.out.println("PRODUCT CACHE TTL: " + ttl + " seconds");
     }
@@ -410,30 +407,17 @@ class ProductCacheIntegrationTest {
 
         statistics.clear();
 
-        BusinessException ex = assertThrows(
-                BusinessException.class,
-                () -> queryService.getById(missingId)
-        );
+        BusinessException ex = assertThrows(BusinessException.class, () -> queryService.getById(missingId));
 
-        assertEquals(
-                ErrorCode.PRODUCT_NOT_FOUND,
-                ex.getErrorCode()
-        );
+        assertEquals(ErrorCode.PRODUCT_NOT_FOUND, ex.getErrorCode());
 
         assertEquals(1L, sqlCount());
 
         assertTrue(cacheExists(missingId));
 
-        assertEquals(
-                "__NOT_FOUND__",
-                redisTemplate.opsForValue().get(
-                        cacheKey(missingId)
-                )
-        );
+        assertEquals("__NOT_FOUND__", redisTemplate.opsForValue().get(cacheKey(missingId)));
 
-        assertTrue(
-                productCache.get(missingId).isNotFound()
-        );
+        assertTrue(productCache.get(missingId).isNotFound());
     }
 
     // ========================================
@@ -796,17 +780,11 @@ class ProductCacheIntegrationTest {
 
         assertEquals(requests, notFound);
 
-        assertEquals(
-                1L,
-                queries,
-                "Negative Cache should prevent repeated SQL queries"
-        );
+        assertEquals(1L, queries, "Negative Cache should prevent repeated SQL queries");
 
         assertTrue(cacheExists(missingId));
 
-        assertTrue(
-                productCache.get(missingId).isNotFound()
-        );
+        assertTrue(productCache.get(missingId).isNotFound());
     }
 
 // ========================================
@@ -1064,15 +1042,9 @@ class ProductCacheIntegrationTest {
 
         testKeys.add(cacheKey(missingId));
 
-        assertThrows(
-                BusinessException.class,
-                () -> queryService.getById(missingId)
-        );
+        assertThrows(BusinessException.class, () -> queryService.getById(missingId));
 
-        Long ttl = redisTemplate.getExpire(
-                cacheKey(missingId),
-                TimeUnit.SECONDS
-        );
+        Long ttl = redisTemplate.getExpire(cacheKey(missingId), TimeUnit.SECONDS);
 
         assertNotNull(ttl);
 
@@ -1080,11 +1052,7 @@ class ProductCacheIntegrationTest {
 
         assertTrue(ttl <= 30);
 
-        System.out.println(
-                "NEGATIVE CACHE TTL: "
-                        + ttl
-                        + " seconds"
-        );
+        System.out.println("NEGATIVE CACHE TTL: " + ttl + " seconds");
     }
 
 // ========================================
@@ -1092,8 +1060,7 @@ class ProductCacheIntegrationTest {
 // ========================================
 
     @Test
-    void shouldQueryDatabaseAgainAfterNegativeCacheExpires()
-            throws Exception {
+    void shouldQueryDatabaseAgainAfterNegativeCacheExpires() throws Exception {
 
         UUID missingId = UUID.randomUUID();
 
@@ -1101,10 +1068,7 @@ class ProductCacheIntegrationTest {
 
         statistics.clear();
 
-        assertThrows(
-                BusinessException.class,
-                () -> queryService.getById(missingId)
-        );
+        assertThrows(BusinessException.class, () -> queryService.getById(missingId));
 
         assertEquals(1L, sqlCount());
 
@@ -1112,19 +1076,11 @@ class ProductCacheIntegrationTest {
 
         // Shorten TTL so the test does not wait 30 seconds.
 
-        assertEquals(
-                Boolean.TRUE,
-                redisTemplate.expire(
-                        cacheKey(missingId),
-                        Duration.ofMillis(200)
-                )
-        );
+        assertEquals(Boolean.TRUE, redisTemplate.expire(cacheKey(missingId), Duration.ofMillis(200)));
 
-        long deadline = System.nanoTime()
-                + TimeUnit.SECONDS.toNanos(5);
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
 
-        while (cacheExists(missingId)
-                && System.nanoTime() < deadline) {
+        while (cacheExists(missingId) && System.nanoTime() < deadline) {
 
             Thread.sleep(50);
         }
@@ -1133,15 +1089,9 @@ class ProductCacheIntegrationTest {
 
         statistics.clear();
 
-        BusinessException ex = assertThrows(
-                BusinessException.class,
-                () -> queryService.getById(missingId)
-        );
+        BusinessException ex = assertThrows(BusinessException.class, () -> queryService.getById(missingId));
 
-        assertEquals(
-                ErrorCode.PRODUCT_NOT_FOUND,
-                ex.getErrorCode()
-        );
+        assertEquals(ErrorCode.PRODUCT_NOT_FOUND, ex.getErrorCode());
 
         // Expired negative cache requires a new DB read.
 
@@ -1149,9 +1099,7 @@ class ProductCacheIntegrationTest {
 
         assertTrue(cacheExists(missingId));
 
-        System.out.println(
-                "NEGATIVE CACHE EXPIRATION TEST PASSED"
-        );
+        System.out.println("NEGATIVE CACHE EXPIRATION TEST PASSED");
     }
 
 // ========================================
@@ -1159,8 +1107,7 @@ class ProductCacheIntegrationTest {
 // ========================================
 
     @Test
-    void shouldPreventConcurrentMissingProductQueries()
-            throws Exception {
+    void shouldPreventConcurrentMissingProductQueries() throws Exception {
 
         UUID missingId = UUID.randomUUID();
 
@@ -1174,56 +1121,36 @@ class ProductCacheIntegrationTest {
 
         statistics.clear();
 
-        double durationMs = runCacheConcurrent(
-                requests,
-                threads,
-                index -> {
+        double durationMs = runCacheConcurrent(requests, threads, index -> {
 
-                    BusinessException ex = assertThrows(
-                            BusinessException.class,
-                            () -> queryService.getById(missingId)
-                    );
+            BusinessException ex = assertThrows(BusinessException.class, () -> queryService.getById(missingId));
 
-                    assertEquals(
-                            ErrorCode.PRODUCT_NOT_FOUND,
-                            ex.getErrorCode()
-                    );
-                }
-        );
+            assertEquals(ErrorCode.PRODUCT_NOT_FOUND, ex.getErrorCode());
+        });
 
         long queries = sqlCount();
 
         System.out.println("""
-
-            ============================================
-               CONCURRENT NEGATIVE CACHE TEST
-            ============================================
-            Requests              : %d
-            Threads               : %d
-            Unique missing IDs    : 1
-            Product not found     : %d
-            SQL queries           : %d
-            Redundant SQL queries : %d
-            Duration              : %.2f ms
-            Throughput            : %.2f req/s
-            ============================================
-            """.formatted(
-                requests,
-                threads,
-                requests,
-                queries,
-                queries - 1,
-                durationMs,
-                requests * 1000.0 / durationMs
-        ));
+                
+                ============================================
+                   CONCURRENT NEGATIVE CACHE TEST
+                ============================================
+                Requests              : %d
+                Threads               : %d
+                Unique missing IDs    : 1
+                Product not found     : %d
+                SQL queries           : %d
+                Redundant SQL queries : %d
+                Duration              : %.2f ms
+                Throughput            : %.2f req/s
+                ============================================
+                """.formatted(requests, threads, requests, queries, queries - 1, durationMs, requests * 1000.0 / durationMs));
 
         assertEquals(1L, queries);
 
         assertTrue(cacheExists(missingId));
 
-        assertTrue(
-                productCache.get(missingId).isNotFound()
-        );
+        assertTrue(productCache.get(missingId).isNotFound());
     }
 
     // ========================================
@@ -1243,16 +1170,12 @@ class ProductCacheIntegrationTest {
         // Simulate a stale negative cache entry.
         productCache.putNotFound(product.id());
 
-        assertTrue(
-                productCache.get(product.id()).isNotFound()
-        );
+        assertTrue(productCache.get(product.id()).isNotFound());
 
         // Act: Publish product changed event inside transaction.
         transactionTemplate.executeWithoutResult(status -> {
 
-            eventPublisher.publishEvent(
-                    new ProductChangedEvent(product.id())
-            );
+            eventPublisher.publishEvent(new ProductChangedEvent(product.id()));
 
             // Cache must remain until transaction commits.
             assertTrue(cacheExists(product.id()));
@@ -1264,8 +1187,7 @@ class ProductCacheIntegrationTest {
         statistics.clear();
 
         // Reload product from PostgreSQL.
-        ProductResponse response =
-                queryService.getById(product.id());
+        ProductResponse response = queryService.getById(product.id());
 
         assertEquals(product.id(), response.id());
 
@@ -1273,12 +1195,174 @@ class ProductCacheIntegrationTest {
         assertEquals(1L, sqlCount());
 
         // Negative cache is replaced by positive cache.
-        assertTrue(
-                productCache.get(product.id()).isHit()
-        );
+        assertTrue(productCache.get(product.id()).isHit());
 
-        System.out.println(
-                "NEGATIVE CACHE INVALIDATION TEST PASSED"
-        );
+        System.out.println("NEGATIVE CACHE INVALIDATION TEST PASSED");
+    }
+
+    // ================================================
+// TC21 - POSITIVE CACHE TTL DISTRIBUTION
+// ================================================
+
+    /**
+     * Verify randomized TTLs using real Redis entries.
+     * <p>
+     * Reuse one product template and generate unique IDs
+     * to avoid inserting hundreds of unnecessary
+     * test products into PostgreSQL.
+     * <p>
+     * The objective is to test Redis cache expiration,
+     * not database persistence.
+     */
+    @Test
+    void shouldDistributePositiveCacheExpirationTimes() {
+
+        ProductResponse template = createProduct();
+
+        int samples = 300;
+
+        List<Long> ttlValues = new ArrayList<>();
+
+        // Group TTLs into 10-second buckets.
+        Map<Long, Integer> distribution = new TreeMap<>();
+
+        long startTime = System.nanoTime();
+
+        for (int i = 0; i < samples; i++) {
+
+            UUID id = UUID.randomUUID();
+
+            String key = cacheKey(id);
+
+            // Register key for cleanup after test.
+            testKeys.add(key);
+
+            // Synthetic DTO used only for cache testing.
+            ProductResponse product = new ProductResponse(id, template.sku(), template.name(), template.description(), template.price(), template.status(), template.createdAt(), template.updatedAt());
+
+            // Write product with randomized TTL.
+            productCache.put(product);
+
+            // Read remaining TTL directly from Redis.
+            Long ttl = redisTemplate.getExpire(key, TimeUnit.MILLISECONDS);
+
+            assertNotNull(ttl);
+
+            // A successful write must have an expiration.
+            assertTrue(ttl > 0);
+
+            assertTrue(ttl <= 360_000, "TTL must not exceed 360 seconds");
+
+            // Store remaining TTL in seconds.
+            long ttlSeconds = ttl / 1000;
+
+            ttlValues.add(ttlSeconds);
+
+            // Calculate distribution bucket.
+            long bucket = (ttlSeconds / 10) * 10;
+
+            distribution.merge(bucket, 1, Integer::sum);
+        }
+
+        double durationMs = (System.nanoTime() - startTime) / 1_000_000.0;
+
+        long minTtl = ttlValues.stream().mapToLong(Long::longValue).min().orElseThrow();
+
+        long maxTtl = ttlValues.stream().mapToLong(Long::longValue).max().orElseThrow();
+
+        double averageTtl = ttlValues.stream().mapToLong(Long::longValue).average().orElseThrow();
+
+        long distinctTtls = ttlValues.stream().distinct().count();
+
+        int peakBucket = distribution.values().stream().mapToInt(Integer::intValue).max().orElseThrow();
+
+        System.out.println("""
+                
+                ============================================
+                    REDIS TTL JITTER INTEGRATION TEST
+                ============================================
+                Cache entries       : %d
+                Base TTL            : 300 seconds
+                Maximum jitter      : 60 seconds
+                Minimum observed TTL: %d seconds
+                Maximum observed TTL: %d seconds
+                Average TTL         : %.2f seconds
+                Distinct TTL values : %d
+                Peak 10s TTL bucket : %d entries
+                Duration            : %.2f ms
+                
+                TTL DISTRIBUTION
+                --------------------------------------------
+                """.formatted(samples, minTtl, maxTtl, averageTtl, distinctTtls, peakBucket, durationMs));
+
+        distribution.forEach((bucket, count) -> System.out.printf("%d - %d seconds : %3d entries %s%n", bucket, bucket + 9, count, "#".repeat(count)));
+
+        System.out.println("============================================");
+
+        assertEquals(samples, ttlValues.size());
+
+        // Do not assert exact random frequencies.
+        // Unit tests verify the configured TTL bounds.
+    }
+
+// ================================================
+// TC22 - NEGATIVE CACHE TTL WITHOUT JITTER
+// ================================================
+
+    /**
+     * Verify that positive cache jitter does not affect
+     * negative cache expiration in real Redis.
+     */
+    @Test
+    void shouldKeepNegativeCacheTtlUnchangedWhenJitterEnabled() {
+
+        int samples = 30;
+
+        List<Long> ttlValues = new ArrayList<>();
+
+        for (int i = 0; i < samples; i++) {
+
+            UUID missingId = UUID.randomUUID();
+
+            String key = cacheKey(missingId);
+
+            testKeys.add(key);
+
+            // Populate negative cache directly.
+            productCache.putNotFound(missingId);
+
+            assertTrue(productCache.get(missingId).isNotFound());
+
+            Long ttl = redisTemplate.getExpire(key, TimeUnit.MILLISECONDS);
+
+            assertNotNull(ttl);
+
+            assertTrue(ttl > 0);
+
+            // Negative TTL must never include
+            // the positive cache jitter.
+            assertTrue(ttl <= 30_000, "Negative TTL must not exceed 30 seconds");
+
+            ttlValues.add(ttl);
+        }
+
+        long minTtl = ttlValues.stream().mapToLong(Long::longValue).min().orElseThrow();
+
+        long maxTtl = ttlValues.stream().mapToLong(Long::longValue).max().orElseThrow();
+
+        System.out.println("""
+                
+                ============================================
+                    NEGATIVE CACHE TTL ISOLATION TEST
+                ============================================
+                Samples             : %d
+                Configured TTL      : 30000 ms
+                Positive jitter     : 60000 ms
+                Minimum observed TTL: %d ms
+                Maximum observed TTL: %d ms
+                ============================================
+                """.formatted(samples, minTtl, maxTtl));
+
+        assertEquals(samples, ttlValues.size());
     }
 }

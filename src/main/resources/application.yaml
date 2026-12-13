@@ -70,6 +70,7 @@ app:
     product:
       ttl: 5m
       negative-ttl: 30s
+      ttl-jitter: 60s
     logging:
       level:
         fstr.mock.flash_commerce.catalog.cache: DEBUG

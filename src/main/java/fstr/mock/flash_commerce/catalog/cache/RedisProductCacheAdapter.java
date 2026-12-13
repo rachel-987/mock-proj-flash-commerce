@@ -15,6 +15,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Duration;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 
 @Component
 public class RedisProductCacheAdapter implements ProductCache {
@@ -30,19 +31,38 @@ public class RedisProductCacheAdapter implements ProductCache {
     private final JsonMapper jsonMapper;
 
     private final Duration ttl;
-
     private final Duration negativeTtl;
+    private final Duration ttlJitter;
 
     public RedisProductCacheAdapter(StringRedisTemplate redisTemplate, JsonMapper jsonMapper,
 
                                     @Value("${app.cache.product.ttl:5m}") Duration ttl,
 
-                                    @Value("${app.cache.product.negative-ttl:30s}") Duration negativeTtl) {
+                                    @Value("${app.cache.product.negative-ttl:30s}") Duration negativeTtl,
+
+                                    @Value("${app.cache.product.ttl-jitter:60s}") Duration ttlJitter) {
+
+        // Validate configuration during application startup.
+        if (ttl.isNegative() || ttl.isZero()) {
+
+            throw new IllegalArgumentException("Positive cache TTL must be greater than zero");
+        }
+
+        if (negativeTtl.isNegative() || negativeTtl.isZero()) {
+
+            throw new IllegalArgumentException("Negative cache TTL must be greater than zero");
+        }
+
+        if (ttlJitter.isNegative()) {
+
+            throw new IllegalArgumentException("TTL jitter must not be negative");
+        }
 
         this.redisTemplate = redisTemplate;
         this.jsonMapper = jsonMapper;
         this.ttl = ttl;
         this.negativeTtl = negativeTtl;
+        this.ttlJitter = ttlJitter;
     }
 
     @Override
@@ -95,6 +115,12 @@ public class RedisProductCacheAdapter implements ProductCache {
         }
     }
 
+    /**
+     * Store a product in Redis using a randomized TTL.
+     * <p>
+     * TTL jitter distributes expiration times across
+     * multiple cache entries to reduce cache avalanche.
+     */
     @Override
     public void put(ProductResponse product) {
 
@@ -102,12 +128,17 @@ public class RedisProductCacheAdapter implements ProductCache {
 
             String json = jsonMapper.writeValueAsString(product);
 
-            redisTemplate.opsForValue().set(buildKey(product.id()), json, ttl);
+            // Calculate a new TTL for every cache write.
+            Duration actualTtl = calculatePositiveTtl();
 
-            log.debug("Product cache populated: {}", product.id());
+            redisTemplate.opsForValue().set(buildKey(product.id()), json, actualTtl);
+
+            log.debug("Product cache populated: {}, ttl={}s", product.id(), actualTtl.toSeconds());
 
         } catch (DataAccessException | JacksonException ex) {
 
+            // Redis remains an optional performance layer.
+            // Cache failure must not fail the business read.
             log.warn("Failed to write product cache: {}, reason={}", product.id(), ex.getMessage());
         }
     }
@@ -145,5 +176,30 @@ public class RedisProductCacheAdapter implements ProductCache {
     private String buildKey(UUID productId) {
 
         return KEY_PREFIX + productId;
+    }
+
+    /**
+     * Calculate a randomized TTL for positive cache entries.
+     * <p>
+     * Example:
+     * Base TTL   = 300 seconds
+     * Max jitter = 60 seconds
+     * Actual TTL = 300 - 360 seconds
+     */
+    private Duration calculatePositiveTtl() {
+
+        long maxJitterSeconds = ttlJitter.toSeconds();
+
+        // Disable jitter when configured as zero.
+        if (maxJitterSeconds == 0) {
+
+            return ttl;
+        }
+
+        // Generate an inclusive random value:
+        // 0 <= jitter <= maxJitterSeconds.
+        long jitterSeconds = ThreadLocalRandom.current().nextLong(Math.addExact(maxJitterSeconds, 1));
+
+        return ttl.plusSeconds(jitterSeconds);
     }
 }
