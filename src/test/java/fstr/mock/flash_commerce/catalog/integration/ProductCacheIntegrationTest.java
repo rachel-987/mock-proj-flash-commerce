@@ -4,6 +4,7 @@ import fstr.mock.flash_commerce.catalog.cache.ProductCache;
 import fstr.mock.flash_commerce.catalog.dto.CreateProductRequest;
 import fstr.mock.flash_commerce.catalog.dto.UpdateProductRequest;
 import fstr.mock.flash_commerce.catalog.dto.ProductResponse;
+import fstr.mock.flash_commerce.catalog.event.ProductChangedEvent;
 import fstr.mock.flash_commerce.catalog.model.Product;
 import fstr.mock.flash_commerce.catalog.service.ProductService;
 import fstr.mock.flash_commerce.catalog.service.ProductQueryService;
@@ -12,6 +13,8 @@ import fstr.mock.flash_commerce.shared.exception.BusinessException;
 import fstr.mock.flash_commerce.shared.exception.ErrorCode;
 
 import jakarta.persistence.EntityManagerFactory;
+import org.springframework.context.ApplicationEventPublisher;
+import fstr.mock.flash_commerce.catalog.event.ProductChangedEvent;
 
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
@@ -25,8 +28,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import org.mockito.Mock;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
 import org.springframework.transaction.PlatformTransactionManager;
@@ -52,6 +57,9 @@ class ProductCacheIntegrationTest {
     private static final BigDecimal UPDATED_PRICE = new BigDecimal("17000000");
 
     private static final String CACHE_PREFIX = "fc:catalog:product:v1:";
+
+    @Autowired
+    private ApplicationEventPublisher eventPublisher;
 
     @Autowired
     private ProductService productService;
@@ -394,21 +402,38 @@ class ProductCacheIntegrationTest {
     // ========================================
 
     @Test
-    void shouldNotCacheNonExistentProduct() {
+    void shouldCacheNonExistentProductAsNegativeEntry() {
 
-        UUID productId = UUID.randomUUID();
+        UUID missingId = UUID.randomUUID();
 
-        testKeys.add(cacheKey(productId));
+        testKeys.add(cacheKey(missingId));
 
         statistics.clear();
 
-        BusinessException ex = assertThrows(BusinessException.class, () -> queryService.getById(productId));
+        BusinessException ex = assertThrows(
+                BusinessException.class,
+                () -> queryService.getById(missingId)
+        );
 
-        assertEquals(ErrorCode.PRODUCT_NOT_FOUND, ex.getErrorCode());
+        assertEquals(
+                ErrorCode.PRODUCT_NOT_FOUND,
+                ex.getErrorCode()
+        );
 
         assertEquals(1L, sqlCount());
 
-        assertFalse(cacheExists(productId));
+        assertTrue(cacheExists(missingId));
+
+        assertEquals(
+                "__NOT_FOUND__",
+                redisTemplate.opsForValue().get(
+                        cacheKey(missingId)
+                )
+        );
+
+        assertTrue(
+                productCache.get(missingId).isNotFound()
+        );
     }
 
     // ========================================
@@ -771,9 +796,17 @@ class ProductCacheIntegrationTest {
 
         assertEquals(requests, notFound);
 
-        assertEquals(requests, queries);
+        assertEquals(
+                1L,
+                queries,
+                "Negative Cache should prevent repeated SQL queries"
+        );
 
-        assertFalse(cacheExists(missingId));
+        assertTrue(cacheExists(missingId));
+
+        assertTrue(
+                productCache.get(missingId).isNotFound()
+        );
     }
 
 // ========================================
@@ -1018,5 +1051,234 @@ class ProductCacheIntegrationTest {
             executor.shutdownNow();
             assertTrue(executor.awaitTermination(10, TimeUnit.SECONDS), "Executor did not terminate");
         }
+    }
+
+    // ========================================
+// TC17 - NEGATIVE CACHE TTL
+// ========================================
+
+    @Test
+    void shouldConfigureShortNegativeCacheTtl() {
+
+        UUID missingId = UUID.randomUUID();
+
+        testKeys.add(cacheKey(missingId));
+
+        assertThrows(
+                BusinessException.class,
+                () -> queryService.getById(missingId)
+        );
+
+        Long ttl = redisTemplate.getExpire(
+                cacheKey(missingId),
+                TimeUnit.SECONDS
+        );
+
+        assertNotNull(ttl);
+
+        assertTrue(ttl > 0);
+
+        assertTrue(ttl <= 30);
+
+        System.out.println(
+                "NEGATIVE CACHE TTL: "
+                        + ttl
+                        + " seconds"
+        );
+    }
+
+// ========================================
+// TC18 - NEGATIVE CACHE EXPIRATION
+// ========================================
+
+    @Test
+    void shouldQueryDatabaseAgainAfterNegativeCacheExpires()
+            throws Exception {
+
+        UUID missingId = UUID.randomUUID();
+
+        testKeys.add(cacheKey(missingId));
+
+        statistics.clear();
+
+        assertThrows(
+                BusinessException.class,
+                () -> queryService.getById(missingId)
+        );
+
+        assertEquals(1L, sqlCount());
+
+        assertTrue(cacheExists(missingId));
+
+        // Shorten TTL so the test does not wait 30 seconds.
+
+        assertEquals(
+                Boolean.TRUE,
+                redisTemplate.expire(
+                        cacheKey(missingId),
+                        Duration.ofMillis(200)
+                )
+        );
+
+        long deadline = System.nanoTime()
+                + TimeUnit.SECONDS.toNanos(5);
+
+        while (cacheExists(missingId)
+                && System.nanoTime() < deadline) {
+
+            Thread.sleep(50);
+        }
+
+        assertFalse(cacheExists(missingId));
+
+        statistics.clear();
+
+        BusinessException ex = assertThrows(
+                BusinessException.class,
+                () -> queryService.getById(missingId)
+        );
+
+        assertEquals(
+                ErrorCode.PRODUCT_NOT_FOUND,
+                ex.getErrorCode()
+        );
+
+        // Expired negative cache requires a new DB read.
+
+        assertEquals(1L, sqlCount());
+
+        assertTrue(cacheExists(missingId));
+
+        System.out.println(
+                "NEGATIVE CACHE EXPIRATION TEST PASSED"
+        );
+    }
+
+// ========================================
+// TC19 - CONCURRENT NEGATIVE CACHE
+// ========================================
+
+    @Test
+    void shouldPreventConcurrentMissingProductQueries()
+            throws Exception {
+
+        UUID missingId = UUID.randomUUID();
+
+        testKeys.add(cacheKey(missingId));
+
+        int requests = 1000;
+
+        int threads = 50;
+
+        assertFalse(cacheExists(missingId));
+
+        statistics.clear();
+
+        double durationMs = runCacheConcurrent(
+                requests,
+                threads,
+                index -> {
+
+                    BusinessException ex = assertThrows(
+                            BusinessException.class,
+                            () -> queryService.getById(missingId)
+                    );
+
+                    assertEquals(
+                            ErrorCode.PRODUCT_NOT_FOUND,
+                            ex.getErrorCode()
+                    );
+                }
+        );
+
+        long queries = sqlCount();
+
+        System.out.println("""
+
+            ============================================
+               CONCURRENT NEGATIVE CACHE TEST
+            ============================================
+            Requests              : %d
+            Threads               : %d
+            Unique missing IDs    : 1
+            Product not found     : %d
+            SQL queries           : %d
+            Redundant SQL queries : %d
+            Duration              : %.2f ms
+            Throughput            : %.2f req/s
+            ============================================
+            """.formatted(
+                requests,
+                threads,
+                requests,
+                queries,
+                queries - 1,
+                durationMs,
+                requests * 1000.0 / durationMs
+        ));
+
+        assertEquals(1L, queries);
+
+        assertTrue(cacheExists(missingId));
+
+        assertTrue(
+                productCache.get(missingId).isNotFound()
+        );
+    }
+
+    // ========================================
+    // TC20 - NEGATIVE CACHE INVALIDATION EVENT
+    // ========================================
+
+    /**
+     * Verify that a stale negative cache entry
+     * is evicted only after the transaction commits.
+     */
+    @Test
+    void shouldEvictNegativeCacheAfterProductCreated() {
+
+        // Arrange: Create an existing product.
+        ProductResponse product = createProduct();
+
+        // Simulate a stale negative cache entry.
+        productCache.putNotFound(product.id());
+
+        assertTrue(
+                productCache.get(product.id()).isNotFound()
+        );
+
+        // Act: Publish product changed event inside transaction.
+        transactionTemplate.executeWithoutResult(status -> {
+
+            eventPublisher.publishEvent(
+                    new ProductChangedEvent(product.id())
+            );
+
+            // Cache must remain until transaction commits.
+            assertTrue(cacheExists(product.id()));
+        });
+
+        // Assert: AFTER_COMMIT listener must evict cache.
+        assertFalse(cacheExists(product.id()));
+
+        statistics.clear();
+
+        // Reload product from PostgreSQL.
+        ProductResponse response =
+                queryService.getById(product.id());
+
+        assertEquals(product.id(), response.id());
+
+        // Database must be queried exactly once.
+        assertEquals(1L, sqlCount());
+
+        // Negative cache is replaced by positive cache.
+        assertTrue(
+                productCache.get(product.id()).isHit()
+        );
+
+        System.out.println(
+                "NEGATIVE CACHE INVALIDATION TEST PASSED"
+        );
     }
 }

@@ -1,11 +1,15 @@
 package fstr.mock.flash_commerce.catalog.service;
 
 import fstr.mock.flash_commerce.catalog.cache.ProductCache;
+import fstr.mock.flash_commerce.catalog.cache.ProductCacheResult;
+
 import fstr.mock.flash_commerce.catalog.dto.ProductResponse;
+
+import fstr.mock.flash_commerce.shared.exception.BusinessException;
+import fstr.mock.flash_commerce.shared.exception.ErrorCode;
 
 import org.springframework.stereotype.Service;
 
-import java.util.Optional;
 import java.util.UUID;
 
 import java.util.concurrent.CompletableFuture;
@@ -23,15 +27,9 @@ public class ProductQueryService {
 
     private final ProductCache productCache;
 
-    private final ConcurrentHashMap<
-            UUID,
-            CompletableFuture<ProductResponse>
-            > inFlight = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<UUID, CompletableFuture<ProductResponse>> inFlight = new ConcurrentHashMap<>();
 
-    public ProductQueryService(
-            ProductService productService,
-            ProductCache productCache
-    ) {
+    public ProductQueryService(ProductService productService, ProductCache productCache) {
 
         this.productService = productService;
         this.productCache = productCache;
@@ -39,55 +37,45 @@ public class ProductQueryService {
 
     public ProductResponse getById(UUID id) {
 
-        // STEP 1: Fast path - Cache Hit.
+        ProductCacheResult cached = productCache.get(id);
 
-        Optional<ProductResponse> cached =
-                productCache.get(id);
+        // FAST PATH
 
-        if (cached.isPresent()) {
+        return switch (cached.status()) {
 
-            return cached.get();
-        }
+            case HIT -> cached.product();
 
-        // STEP 2: Create a candidate Future.
+            case NOT_FOUND -> throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
 
-        CompletableFuture<ProductResponse> newFuture =
-                new CompletableFuture<>();
+            case MISS -> loadWithSingleFlight(id);
+        };
+    }
 
-        // STEP 3: Elect a loader atomically.
+    private ProductResponse loadWithSingleFlight(UUID id) {
 
-        CompletableFuture<ProductResponse> existingFuture =
-                inFlight.putIfAbsent(
-                        id,
-                        newFuture
-                );
+        CompletableFuture<ProductResponse> newFuture = new CompletableFuture<>();
 
-        // STEP 4: Another thread is already loading.
+        CompletableFuture<ProductResponse> existingFuture = inFlight.putIfAbsent(id, newFuture);
 
         if (existingFuture != null) {
 
             return awaitResult(existingFuture);
         }
 
-        // STEP 5: Current thread becomes loader.
-
         try {
 
-            // Double-check cache after becoming loader.
+            // Double-check Cache.
 
-            ProductResponse product = productCache
-                    .get(id)
-                    .orElseGet(() -> {
+            ProductCacheResult cached = productCache.get(id);
 
-                        ProductResponse loaded =
-                                productService.getById(id);
+            ProductResponse product = switch (cached.status()) {
 
-                        productCache.put(loaded);
+                case HIT -> cached.product();
 
-                        return loaded;
-                    });
+                case NOT_FOUND -> throw new BusinessException(ErrorCode.PRODUCT_NOT_FOUND);
 
-            // Notify all waiting threads.
+                case MISS -> loadFromDatabase(id);
+            };
 
             newFuture.complete(product);
 
@@ -95,46 +83,56 @@ public class ProductQueryService {
 
         } catch (RuntimeException | Error ex) {
 
-            // Propagate the failure to all waiters.
-
             newFuture.completeExceptionally(ex);
 
             throw ex;
 
         } finally {
 
-            // Always clean up in-flight registry.
-
             inFlight.remove(id, newFuture);
         }
     }
 
-    private ProductResponse awaitResult(
-            CompletableFuture<ProductResponse> future
-    ) {
+    private ProductResponse loadFromDatabase(UUID id) {
+
+        ProductResponse product;
 
         try {
 
-            return future.get(
-                    WAIT_TIMEOUT_SECONDS,
-                    TimeUnit.SECONDS
-            );
+            product = productService.getById(id);
+
+        } catch (BusinessException ex) {
+
+            // Only cache actual PRODUCT_NOT_FOUND.
+
+            if (ex.getErrorCode() == ErrorCode.PRODUCT_NOT_FOUND) {
+
+                productCache.putNotFound(id);
+            }
+
+            throw ex;
+        }
+
+        productCache.put(product);
+
+        return product;
+    }
+
+    private ProductResponse awaitResult(CompletableFuture<ProductResponse> future) {
+
+        try {
+
+            return future.get(WAIT_TIMEOUT_SECONDS, TimeUnit.SECONDS);
 
         } catch (InterruptedException ex) {
 
             Thread.currentThread().interrupt();
 
-            throw new IllegalStateException(
-                    "Interrupted while waiting for product",
-                    ex
-            );
+            throw new IllegalStateException("Interrupted while waiting for product", ex);
 
         } catch (TimeoutException ex) {
 
-            throw new IllegalStateException(
-                    "Timed out while waiting for product",
-                    ex
-            );
+            throw new IllegalStateException("Timed out while waiting for product", ex);
 
         } catch (ExecutionException ex) {
 
@@ -150,10 +148,7 @@ public class ProductQueryService {
                 throw error;
             }
 
-            throw new IllegalStateException(
-                    "Failed to load product",
-                    cause
-            );
+            throw new IllegalStateException("Failed to load product", cause);
         }
     }
 }
