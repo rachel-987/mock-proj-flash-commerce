@@ -37,9 +37,7 @@ spring:
 
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
-
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
-
       acks: all   # Chờ acknowledgment từ các replica thuộc ISR theo điều kiện broker
 
       properties:
@@ -51,17 +49,16 @@ spring:
 
     consumer:
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
-
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
-
       enable-auto-commit: false     # Không để Kafka Client tự động commit offset định kỳ
-
       auto-offset-reset: earliest   # Đọc từ offset sớm nhất còn tồn tại khi không có committed offset hợp lệ
-
       max-poll-records: 100         # Tối đa 100 records trả về trong một lần poll
 
+      properties:
+        max.poll.interval.ms: 300000
+
     listener:
-      ack-mode: record              # Spring commit offset sau khi listener xử lý record thành công theo luồng thông thường
+      ack-mode: manual_immediate              # Spring commit offset sau khi listener xử lý record thành công theo luồng thông thường
       auto-startup: false
 
 server:
