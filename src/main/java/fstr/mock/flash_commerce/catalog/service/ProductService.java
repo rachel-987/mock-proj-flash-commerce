@@ -16,6 +16,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.util.UUID;
+import fstr.mock.flash_commerce.catalog.event.ProductChangedEvent;
+import org.springframework.context.ApplicationEventPublisher;
 
 @Service
 @Transactional(readOnly = true)
@@ -23,13 +25,15 @@ public class ProductService {
 
     private final ProductRepository repository;
     private final Clock clock;
+    private final ApplicationEventPublisher eventPublisher;
 
     public ProductService(
             ProductRepository repository,
-            Clock clock
+            Clock clock, ApplicationEventPublisher eventPublisher
     ) {
         this.repository = repository;
         this.clock = clock;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -82,9 +86,7 @@ public class ProductService {
                 clock.instant()
         );
 
-        return ProductResponse.from(
-                repository.save(product)
-        );
+        return saveAndPublish(product);
     }
 
     @Transactional
@@ -93,9 +95,7 @@ public class ProductService {
 
         product.activate(clock.instant());
 
-        return ProductResponse.from(
-                repository.save(product)
-        );
+        return saveAndPublish(product);
     }
 
     @Transactional
@@ -104,9 +104,7 @@ public class ProductService {
 
         product.deactivate(clock.instant());
 
-        return ProductResponse.from(
-                repository.save(product)
-        );
+        return saveAndPublish(product);
     }
 
     private Product findProduct(UUID id) {
@@ -116,5 +114,16 @@ public class ProductService {
                                 ErrorCode.PRODUCT_NOT_FOUND
                         )
                 );
+    }
+
+    private ProductResponse saveAndPublish(Product product) {
+
+        Product savedProduct = repository.save(product);
+
+        eventPublisher.publishEvent(
+                new ProductChangedEvent(savedProduct.getId())
+        );
+
+        return ProductResponse.from(savedProduct);
     }
 }

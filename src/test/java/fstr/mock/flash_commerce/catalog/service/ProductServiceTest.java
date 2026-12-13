@@ -25,6 +25,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
+import org.springframework.context.ApplicationEventPublisher;
 
 @ExtendWith(MockitoExtension.class)
 class ProductServiceTest {
@@ -37,6 +38,9 @@ class ProductServiceTest {
     private static final Instant NOW =
             Instant.parse("2026-01-01T00:00:00Z");
 
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
+
     @BeforeEach
     void setUp() {
 
@@ -47,7 +51,8 @@ class ProductServiceTest {
 
         productService = new ProductService(
                 repository,
-                clock
+                clock,
+                eventPublisher
         );
     }
 

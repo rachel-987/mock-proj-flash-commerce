@@ -22,7 +22,7 @@ spring:
 
   jpa:
     open-in-view: false
-    show-sql: true
+    show-sql: false
     hibernate:
       ddl-auto: update
     properties:
@@ -65,3 +65,10 @@ app:
     expiration:
       batch-size: 100
       fixed-delay-ms: 5000
+
+  cache:
+    product:
+      ttl: 5m
+    logging:
+      level:
+        fstr.mock.flash_commerce.catalog.cache: DEBUG

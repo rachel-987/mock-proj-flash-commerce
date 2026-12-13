@@ -3,6 +3,7 @@ package fstr.mock.flash_commerce.catalog.controller;
 import fstr.mock.flash_commerce.catalog.dto.CreateProductRequest;
 import fstr.mock.flash_commerce.catalog.dto.ProductResponse;
 import fstr.mock.flash_commerce.catalog.dto.UpdateProductRequest;
+import fstr.mock.flash_commerce.catalog.service.ProductQueryService;
 import fstr.mock.flash_commerce.catalog.service.ProductService;
 import fstr.mock.flash_commerce.shared.pagination.PageQuery;
 import fstr.mock.flash_commerce.shared.pagination.PageResult;
@@ -25,11 +26,13 @@ import java.util.UUID;
 public class ProductController {
 
     private final ProductService productService;
+    private final ProductQueryService queryService;
 
     public ProductController(
-            ProductService productService
+            ProductService productService, ProductQueryService queryService
     ) {
         this.productService = productService;
+        this.queryService = queryService;
     }
 
     @Operation(summary = "Create a new product")
@@ -51,7 +54,8 @@ public class ProductController {
     public ProductResponse getById(
             @PathVariable UUID id
     ) {
-        return productService.getById(id);
+
+        return queryService.getById(id);
     }
 
     @Operation(summary = "Get products with pagination")
