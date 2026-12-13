@@ -713,8 +713,7 @@ class ProductCacheIntegrationTest {
 
         // All requests must return correct data.
         // Exact query count depends on thread scheduling.
-        assertTrue(queries >= 1);
-        assertTrue(queries <= requests);
+        assertEquals(1L, queries, "Single Flight should load the hot key only once");
 
         assertTrue(cacheExists(productId));
     }
@@ -827,10 +826,9 @@ class ProductCacheIntegrationTest {
         assertEquals(requests, queries);
     }
 
-// ========================================
-// TC16 - CACHE AVALANCHE
-// ========================================
-
+    // ========================================
+    // TC16 - CACHE AVALANCHE
+    // ========================================
     @Test
     void shouldDemonstrateCacheAvalanche() throws Exception {
 
@@ -845,7 +843,6 @@ class ProductCacheIntegrationTest {
         // ------------------------------------
         // CREATE PRODUCTS AND WARM UP CACHE
         // ------------------------------------
-
         for (int i = 0; i < productCount; i++) {
             ProductResponse created = createProduct();
             ProductResponse cached = queryService.getById(created.id());
@@ -857,7 +854,6 @@ class ProductCacheIntegrationTest {
         // ------------------------------------
         // BEFORE EXPIRATION - WARM CACHE
         // ------------------------------------
-
         statistics.clear();
 
         double warmDuration = runCacheConcurrent(requests, threads, index -> {
@@ -965,9 +961,7 @@ class ProductCacheIntegrationTest {
 
                 coldQueries - warmQueries, productCount, coldQueries - productCount, slowdown));
 
-        assertTrue(coldQueries >= productCount);
-
-        assertTrue(coldQueries <= requests);
+        assertEquals(productCount, coldQueries, "Each expired product should be loaded only once");
 
         for (ProductResponse product : products) {
 
