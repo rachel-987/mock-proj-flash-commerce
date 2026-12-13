@@ -5,6 +5,7 @@ import fstr.mock.flash_commerce.catalog.dto.*;
 import fstr.mock.flash_commerce.catalog.model.*;
 import fstr.mock.flash_commerce.catalog.repository.ProductRepository;
 import fstr.mock.flash_commerce.shared.exception.*;
+import fstr.mock.flash_commerce.shared.model.Money;
 import fstr.mock.flash_commerce.shared.pagination.*;
 
 import org.junit.jupiter.api.BeforeEach;

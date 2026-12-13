@@ -22,21 +22,23 @@ public class GlobalExceptionHandler {
         HttpStatus status = switch (ex.getErrorCode()) {
 
             case PRODUCT_NOT_FOUND,
-                 INVENTORY_NOT_FOUND ->
-                    HttpStatus.NOT_FOUND;
+                 INVENTORY_NOT_FOUND,
+                 FLASH_SALE_NOT_FOUND -> HttpStatus.NOT_FOUND;
 
             case DUPLICATE_PRODUCT_SKU,
                  INVENTORY_ALREADY_EXISTS,
                  INSUFFICIENT_STOCK,
                  INSUFFICIENT_RESERVED_STOCK,
-                 INVENTORY_CONFLICT ->
-                    HttpStatus.CONFLICT;
+                 INVENTORY_CONFLICT,
+                 INVALID_FLASH_SALE_STATE, FLASH_SALE_PRODUCT_INACTIVE,
+                 FLASH_SALE_NOT_ACTIVE,
+                 FLASH_SALE_INSUFFICIENT_QUANTITY,
+                 FLASH_SALE_INSUFFICIENT_RESERVED,
+                 FLASH_SALE_LIMIT_EXCEEDED -> HttpStatus.CONFLICT;
 
-            case INTERNAL_SERVER_ERROR ->
-                    HttpStatus.INTERNAL_SERVER_ERROR;
+            case INTERNAL_SERVER_ERROR -> HttpStatus.INTERNAL_SERVER_ERROR;
 
-            default ->
-                    HttpStatus.BAD_REQUEST;
+            default -> HttpStatus.BAD_REQUEST;
         };
 
         ProblemDetail problem =

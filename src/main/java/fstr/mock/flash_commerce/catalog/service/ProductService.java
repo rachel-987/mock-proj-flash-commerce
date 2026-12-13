@@ -3,7 +3,7 @@ package fstr.mock.flash_commerce.catalog.service;
 import fstr.mock.flash_commerce.catalog.dto.CreateProductRequest;
 import fstr.mock.flash_commerce.catalog.dto.ProductResponse;
 import fstr.mock.flash_commerce.catalog.dto.UpdateProductRequest;
-import fstr.mock.flash_commerce.catalog.model.Money;
+import fstr.mock.flash_commerce.shared.model.Money;
 import fstr.mock.flash_commerce.catalog.model.Product;
 import fstr.mock.flash_commerce.catalog.model.Sku;
 import fstr.mock.flash_commerce.catalog.repository.ProductRepository;

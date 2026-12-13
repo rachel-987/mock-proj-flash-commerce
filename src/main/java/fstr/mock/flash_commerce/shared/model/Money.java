@@ -1,4 +1,4 @@
-package fstr.mock.flash_commerce.catalog.model;
+package fstr.mock.flash_commerce.shared.model;
 
 import fstr.mock.flash_commerce.shared.exception.BusinessException;
 import fstr.mock.flash_commerce.shared.exception.ErrorCode;

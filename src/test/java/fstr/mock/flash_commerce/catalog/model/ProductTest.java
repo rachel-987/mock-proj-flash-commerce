@@ -2,6 +2,7 @@ package fstr.mock.flash_commerce.catalog.model;
 
 import fstr.mock.flash_commerce.shared.exception.BusinessException;
 import fstr.mock.flash_commerce.shared.exception.ErrorCode;
+import fstr.mock.flash_commerce.shared.model.Money;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
