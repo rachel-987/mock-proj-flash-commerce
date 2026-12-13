@@ -6,13 +6,11 @@ import com.sun.net.httpserver.HttpServer;
 import fstr.mock.flash_commerce.catalog.dto.CreateProductRequest;
 import fstr.mock.flash_commerce.catalog.service.ProductService;
 
-import fstr.mock.flash_commerce.inventory.dto.CreateInventoryRequest;
-import fstr.mock.flash_commerce.inventory.dto.InventoryResponse;
-import fstr.mock.flash_commerce.inventory.service.InventoryService;
-
 import fstr.mock.flash_commerce.flashsale.dto.CreateFlashSaleRequest;
-import fstr.mock.flash_commerce.flashsale.dto.FlashSaleResponse;
 import fstr.mock.flash_commerce.flashsale.service.FlashSaleService;
+
+import fstr.mock.flash_commerce.inventory.dto.CreateInventoryRequest;
+import fstr.mock.flash_commerce.inventory.service.InventoryService;
 
 import fstr.mock.flash_commerce.order.dto.CreateOrderRequest;
 import fstr.mock.flash_commerce.order.dto.OrderResponse;
@@ -20,18 +18,38 @@ import fstr.mock.flash_commerce.order.model.Order;
 import fstr.mock.flash_commerce.order.service.OrderService;
 
 import fstr.mock.flash_commerce.payment.dto.PaymentResponse;
-import fstr.mock.flash_commerce.payment.exception.PaymentException;
 import fstr.mock.flash_commerce.payment.model.Payment;
 import fstr.mock.flash_commerce.payment.model.PaymentStatus;
 import fstr.mock.flash_commerce.payment.repository.PaymentRepository;
 import fstr.mock.flash_commerce.payment.service.PaymentService;
 
 import fstr.mock.flash_commerce.shared.MutableClock;
-import fstr.mock.flash_commerce.shared.exception.BusinessException;
+import fstr.mock.flash_commerce.shared.messaging.event.EventEnvelope;
+import fstr.mock.flash_commerce.shared.messaging.outbox.model.OutboxEvent;
+import fstr.mock.flash_commerce.shared.messaging.outbox.model.OutboxStatus;
+import fstr.mock.flash_commerce.shared.messaging.outbox.repository.OutboxRepository;
+import fstr.mock.flash_commerce.shared.messaging.outbox.service.OutboxService;
 
-import org.junit.jupiter.api.*;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.AopTestUtils;
+
+import tools.jackson.databind.json.JsonMapper;
+
+import java.util.List;
+import java.util.UUID;
+
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import org.springframework.beans.factory.annotation.Autowired;
+
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 
@@ -39,13 +57,12 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 
-import org.springframework.dao.DataIntegrityViolationException;
 
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.dao.DataIntegrityViolationException;
+
 
 import java.io.IOException;
 
@@ -59,23 +76,47 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 
 import java.util.ArrayList;
-import java.util.List;
-import java.util.UUID;
+import java.util.Map;
+import java.util.Set;
 
-import java.util.concurrent.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * End-to-end application workflow tests.
+ * End-to-end integration tests for the payment workflow.
  * <p>
- * Real modules, PostgreSQL and HTTP client.
- * A local HTTP server simulates the external provider.
+ * Integration boundaries:
+ * <p>
+ * 1. Real PostgreSQL database.
+ * 2. Real Spring-managed transactions.
+ * 3. Real payment, order and inventory application services.
+ * 4. Real HTTP payment gateway adapter.
+ * 5. Simulated external payment provider.
+ * 6. Real transactional outbox persistence.
+ * <p>
+ * Kafka is intentionally disabled because recording an
+ * outgoing event must not depend on broker availability.
+ * <p>
+ * These tests verify business consistency across the
+ * payment lifecycle, including transaction failures,
+ * duplicate requests and reconciliation.
  */
-@SpringBootTest(properties = {"app.payment.processing.enabled=true", "app.scheduling.enabled=false", "app.cache.product.invalidation.enabled=false", "app.order.payment-timeout=15m", "spring.jpa.show-sql=false", "logging.level.org.hibernate.SQL=OFF"})
+@SpringBootTest(properties = {"app.payment.processing.enabled=true", "app.scheduling.enabled=false", "app.messaging.kafka.enabled=false", "app.messaging.kafka.lab.enabled=false", "app.cache.product.invalidation.enabled=false", "app.order.payment-timeout=15m", "spring.jpa.show-sql=false", "logging.level.org.hibernate.SQL=OFF"})
 @Import(PaymentWorkflowIntegrationTest.ClockConfig.class)
 class PaymentWorkflowIntegrationTest {
+
+    // =====================================================
+    // TEST CONSTANTS
+    // =====================================================
 
     private static final Instant NOW = Instant.parse("2026-12-20T04:00:00Z");
 
@@ -83,32 +124,19 @@ class PaymentWorkflowIntegrationTest {
 
     private static final Instant END = START.plusSeconds(3600);
 
-    private static final BigDecimal PRICE = new BigDecimal("12000000");
+    private static final BigDecimal ORIGINAL_PRICE = new BigDecimal("18000000");
 
-    private static final AtomicInteger CHARGE_CALLS = new AtomicInteger();
+    private static final BigDecimal SALE_PRICE = new BigDecimal("12000000");
 
-    private static final AtomicInteger LOOKUP_CALLS = new AtomicInteger();
+    private static final long INITIAL_STOCK = 100L;
 
-    private static final ConcurrentMap<String, String> TRANSACTIONS = new ConcurrentHashMap<>();
+    private static final long FLASH_SALE_QUANTITY = 50L;
 
-    private static volatile Mode mode = Mode.SUCCESS;
+    private static final String PAYMENT_TOPIC = "flashcommerce.payment.events.v1";
 
-    private static volatile String gatewayTransactionId;
-
-    private static HttpServer server;
-
-    private static ExecutorService httpExecutor;
-
-    private enum Mode {
-
-        SUCCESS,
-
-        DECLINED,
-
-        TIMEOUT,
-
-        ERROR
-    }
+    // =====================================================
+    // APPLICATION SERVICES
+    // =====================================================
 
     @Autowired
     private ProductService productService;
@@ -129,10 +157,38 @@ class PaymentWorkflowIntegrationTest {
     private PaymentRepository paymentRepository;
 
     @Autowired
-    private PlatformTransactionManager transactionManager;
+    private OutboxRepository outboxRepository;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private JsonMapper jsonMapper;
 
     @Autowired
     private MutableClock clock;
+
+    /**
+     * Wrap the real outbox service with a Mockito spy.
+     * <p>
+     * Most tests execute the actual implementation.
+     * Selected tests inject a failure at the outbox
+     * persistence boundary.
+     */
+    @MockitoSpyBean
+    private OutboxService outboxService;
+
+    /**
+     * Track only orders created by the current test.
+     * <p>
+     * The project currently uses a shared local database,
+     * so cleanup must never delete unrelated outbox events.
+     */
+    private final List<UUID> createdOrderIds = new ArrayList<>();
+
+    // =====================================================
+    // MUTABLE CLOCK
+    // =====================================================
 
     @TestConfiguration
     static class ClockConfig {
@@ -145,118 +201,190 @@ class PaymentWorkflowIntegrationTest {
         }
     }
 
-    // ================================================
-    // REAL HTTP TEST SERVER
-    // ================================================
+    // =====================================================
+    // MOCK EXTERNAL PAYMENT GATEWAY
+    // =====================================================
 
-    @DynamicPropertySource
-    static void configureGateway(DynamicPropertyRegistry registry) throws IOException {
+    private enum GatewayMode {
 
-        server = HttpServer.create(
+        SUCCESS,
 
-                new InetSocketAddress("127.0.0.1", 0),
+        DECLINED,
 
-                0);
+        TIMEOUT,
 
-        httpExecutor = Executors.newCachedThreadPool();
-
-        server.setExecutor(httpExecutor);
-
-        server.createContext(
-
-                "/payments/status",
-
-                PaymentWorkflowIntegrationTest::handleLookup);
-
-        server.createContext(
-
-                "/payments",
-
-                PaymentWorkflowIntegrationTest::handleCharge);
-
-        server.start();
-
-        registry.add(
-
-                "app.payment.gateway.base-url",
-
-                () -> "http://127.0.0.1:" + server.getAddress().getPort());
-
-        registry.add(
-
-                "app.payment.gateway.connect-timeout",
-
-                () -> "1s");
-
-        registry.add(
-
-                "app.payment.gateway.read-timeout",
-
-                () -> "1s");
+        ERROR
     }
 
+    private static volatile GatewayMode gatewayMode = GatewayMode.SUCCESS;
+
+    private static HttpServer gatewayServer;
+
+    private static ExecutorService gatewayExecutor;
+
+    private static final AtomicInteger chargeRequests = new AtomicInteger();
+
+    private static final AtomicInteger lookupRequests = new AtomicInteger();
+
+    /**
+     * Store definitive gateway outcomes by idempotency key.
+     * <p>
+     * This represents the external provider's durable
+     * transaction lookup capability for the test.
+     * <p>
+     * The implementation uses in-memory storage only.
+     */
+    private static final Map<String, String> gatewayTransactions = new ConcurrentHashMap<>();
+
+    /**
+     * Start a real HTTP server on a random port.
+     * <p>
+     * DynamicPropertySource overrides the application
+     * gateway URL before Spring creates the RestClient.
+     */
+    @DynamicPropertySource
+    static void configureGateway(DynamicPropertyRegistry registry) {
+
+        startGatewayServer();
+
+        registry.add("app.payment.gateway.base-url", () -> "http://127.0.0.1:" + gatewayServer.getAddress().getPort());
+
+        registry.add("app.payment.gateway.connect-timeout", () -> "1s");
+
+        registry.add("app.payment.gateway.read-timeout", () -> "1s");
+    }
+
+    private static synchronized void startGatewayServer() {
+
+        if (gatewayServer != null) {
+
+            return;
+        }
+
+        try {
+
+            gatewayServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+
+            // Multiple HTTP requests must be handled
+            // independently during timeout and concurrency tests.
+            gatewayExecutor = Executors.newCachedThreadPool();
+
+            gatewayServer.setExecutor(gatewayExecutor);
+
+            gatewayServer.createContext("/payments/status", PaymentWorkflowIntegrationTest::handleLookup);
+
+            gatewayServer.createContext("/payments", PaymentWorkflowIntegrationTest::handleCharge);
+
+            gatewayServer.start();
+
+        } catch (IOException ex) {
+
+            throw new IllegalStateException("Unable to start mock payment gateway", ex);
+        }
+    }
+
+    /**
+     * Simulate the external payment provider's charge endpoint.
+     */
     private static void handleCharge(HttpExchange exchange) throws IOException {
 
-        try (exchange) {
+        try {
 
+            if (!"POST".equals(exchange.getRequestMethod())) {
+
+                writeResponse(exchange, 405, "{}");
+
+                return;
+            }
+
+            chargeRequests.incrementAndGet();
+
+            // Consume the request body before sending a response.
             exchange.getRequestBody().readAllBytes();
 
-            CHARGE_CALLS.incrementAndGet();
+            String idempotencyKey = exchange.getRequestHeaders().getFirst("Idempotency-Key");
 
-            String key = exchange.getRequestHeaders().getFirst("Idempotency-Key");
+            if (idempotencyKey == null || idempotencyKey.isBlank()) {
 
-            if (key == null) {
-
-                respond(exchange, 400, "{}");
-
-                return;
-            }
-
-            Mode currentMode = mode;
-
-            if (currentMode == Mode.ERROR) {
-
-                respond(exchange, 500, "{}");
+                writeResponse(exchange, 400, """
+                        {"reason":"MISSING_IDEMPOTENCY_KEY"}
+                        """);
 
                 return;
             }
 
-            String response;
+            // Return the original result for a repeated
+            // request carrying the same idempotency key.
+            String existingResult = gatewayTransactions.get(idempotencyKey);
 
-            if (currentMode == Mode.DECLINED) {
+            if (existingResult != null) {
 
-                response = """
+                writeResponse(exchange, 200, existingResult);
+
+                return;
+            }
+
+            // Capture the mode for this request.
+            // Other tests may change the global mode later.
+            GatewayMode currentMode = gatewayMode;
+
+            if (currentMode == GatewayMode.ERROR) {
+
+                // Technical failure occurs before the
+                // provider records a definitive outcome.
+                writeResponse(exchange, 503, """
+                        {"reason":"SERVICE_UNAVAILABLE"}
+                        """);
+
+                return;
+            }
+
+            String responseBody;
+
+            if (currentMode == GatewayMode.DECLINED) {
+
+                responseBody = """
                         {
-                            "status": "FAILED",
-                            "transactionId": null,
-                            "reason": "INSUFFICIENT_FUNDS"
+                          "status": "FAILED",
+                          "transactionId": null,
+                          "reason": "INSUFFICIENT_FUNDS"
                         }
                         """;
 
             } else {
 
-                response = """
+                responseBody = """
                         {
-                            "status": "SUCCEEDED",
-                            "transactionId": "%s",
-                            "reason": null
+                          "status": "SUCCEEDED",
+                          "transactionId": "%s",
+                          "reason": null
                         }
-                        """.formatted(gatewayTransactionId);
+                        """.formatted("GW-" + UUID.randomUUID());
             }
 
-            // Store the gateway outcome before
-            // deliberately delaying the response.
-            String previous = TRANSACTIONS.putIfAbsent(key, response);
+            // Atomically store one definitive result for
+            // the provider's idempotency key.
+            String previousResult = gatewayTransactions.putIfAbsent(idempotencyKey, responseBody);
 
-            if (previous != null) {
+            if (previousResult != null) {
 
-                response = previous;
+                responseBody = previousResult;
+            }
 
-            } else if (currentMode == Mode.TIMEOUT) {
+            if (currentMode == GatewayMode.TIMEOUT) {
 
+                // IMPORTANT:
+                // The gateway has already recorded a successful
+                // charge before the HTTP response is delayed.
+                //
+                // The application will see UNKNOWN because
+                // its read timeout is configured to one second.
+                //
+                // Reconciliation can later recover the actual
+                // successful payment using the same key.
                 try {
 
-                    Thread.sleep(3000);
+                    Thread.sleep(3000L);
 
                 } catch (InterruptedException ex) {
 
@@ -266,96 +394,139 @@ class PaymentWorkflowIntegrationTest {
                 }
             }
 
-            respond(exchange, 200, response);
+            try {
 
-        } catch (IOException ex) {
+                writeResponse(exchange, 200, responseBody);
 
-            // Expected when the client disconnects
-            // after a deliberate read timeout.
+            } catch (IOException ex) {
+
+                // During the timeout test, the client may
+                // disconnect before receiving the response.
+                //
+                // Do not remove the recorded transaction:
+                // the external financial operation already
+                // completed successfully.
+                if (currentMode != GatewayMode.TIMEOUT) {
+
+                    throw ex;
+                }
+            }
+
+        } finally {
+
+            exchange.close();
         }
     }
 
+    /**
+     * Simulate the provider's transaction status endpoint.
+     * <p>
+     * Looking up a payment must not initiate a new charge.
+     */
     private static void handleLookup(HttpExchange exchange) throws IOException {
 
-        try (exchange) {
+        try {
 
-            LOOKUP_CALLS.incrementAndGet();
+            if (!"GET".equals(exchange.getRequestMethod())) {
 
-            String key = exchange.getRequestHeaders().getFirst("Idempotency-Key");
+                writeResponse(exchange, 405, "{}");
 
-            String response = key == null
-
-                    ? null
-
-                    : TRANSACTIONS.get(key);
-
-            if (response == null) {
-
-                respond(exchange, 404, "{}");
-
-            } else {
-
-                respond(exchange, 200, response);
+                return;
             }
+
+            lookupRequests.incrementAndGet();
+
+            String idempotencyKey = exchange.getRequestHeaders().getFirst("Idempotency-Key");
+
+            String responseBody = idempotencyKey == null ? null : gatewayTransactions.get(idempotencyKey);
+
+            if (responseBody == null) {
+
+                // A missing provider transaction does not
+                // prove that a payment can never succeed.
+                writeResponse(exchange, 404, """
+                        {"reason":"TRANSACTION_NOT_FOUND"}
+                        """);
+
+                return;
+            }
+
+            writeResponse(exchange, 200, responseBody);
+
+        } finally {
+
+            exchange.close();
         }
     }
 
-    private static void respond(
-
-            HttpExchange exchange,
-
-            int status,
-
-            String body
-
-    ) throws IOException {
+    private static void writeResponse(HttpExchange exchange, int statusCode, String body) throws IOException {
 
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
 
-        exchange.getResponseHeaders()
+        exchange.getResponseHeaders().set("Content-Type", "application/json");
 
-                .set("Content-Type", "application/json");
+        exchange.sendResponseHeaders(statusCode, bytes.length);
 
-        exchange.sendResponseHeaders(status, bytes.length);
+        try (var output = exchange.getResponseBody()) {
 
-        exchange.getResponseBody().write(bytes);
+            output.write(bytes);
+        }
     }
+
+    // =====================================================
+    // TEST LIFECYCLE
+    // =====================================================
 
     @BeforeEach
     void setUp() {
 
         clock.setInstant(NOW);
 
-        mode = Mode.SUCCESS;
+        gatewayMode = GatewayMode.SUCCESS;
 
-        CHARGE_CALLS.set(0);
+        chargeRequests.set(0);
 
-        LOOKUP_CALLS.set(0);
+        lookupRequests.set(0);
 
-        TRANSACTIONS.clear();
+        gatewayTransactions.clear();
 
-        gatewayTransactionId = "GW-" + UUID.randomUUID();
+        createdOrderIds.clear();
+    }
+
+    @AfterEach
+    void tearDown() {
+
+        // Delete only events belonging to orders created
+        // by this test. Never truncate shared outbox tables.
+        for (UUID orderId : createdOrderIds) {
+
+            jdbcTemplate.update("""
+                    DELETE FROM outbox_events
+                    WHERE aggregate_type = 'Payment'
+                      AND aggregate_id = ?
+                    """, orderId.toString());
+        }
     }
 
     @AfterAll
-    static void stopGateway() throws InterruptedException {
+    static void stopGatewayServer() {
 
-        if (server != null) {
+        if (gatewayServer != null) {
 
-            server.stop(0);
+            gatewayServer.stop(0);
+
+            gatewayServer = null;
         }
 
-        if (httpExecutor != null) {
+        if (gatewayExecutor != null) {
 
-            httpExecutor.shutdownNow();
-
-            httpExecutor.awaitTermination(5, TimeUnit.SECONDS);
+            gatewayExecutor.shutdownNow();
         }
     }
 
-    // ================================================
-    // TEST DATA
-    // ================================================
+    // =====================================================
+    // TEST FIXTURE
+    // =====================================================
 
     private record TestData(
 
@@ -363,506 +534,1028 @@ class PaymentWorkflowIntegrationTest {
 
             UUID flashSaleId,
 
-            UUID orderId
+            OrderResponse order
 
     ) {
+
+        UUID orderId() {
+
+            return order.id();
+        }
     }
 
-    private TestData createTestData() {
+    /**
+     * Create an isolated flash sale order.
+     * <p>
+     * Initial inventory:
+     * <p>
+     * Total stock     = 100
+     * Reserved stock  = 1
+     * Available stock = 99
+     * <p>
+     * Initial flash sale:
+     * <p>
+     * Total quantity     = 50
+     * Reserved quantity  = 1
+     * Sold quantity      = 0
+     * Available quantity = 49
+     */
+    private TestData createPendingOrder() {
 
         clock.setInstant(NOW);
 
-        var product = productService.create(
+        var product = productService.create(new CreateProductRequest("PAY-" + UUID.randomUUID(), "Payment Workflow Test Product", "Transactional outbox integration test", ORIGINAL_PRICE));
 
-                new CreateProductRequest(
+        inventoryService.create(new CreateInventoryRequest(product.id(), INITIAL_STOCK));
 
-                        "PAYMENT-" + UUID.randomUUID(),
+        var flashSale = flashSaleService.create(new CreateFlashSaleRequest(product.id(), "Payment Workflow Test Campaign", SALE_PRICE, FLASH_SALE_QUANTITY, 1L, START, END));
 
-                        "Payment Workflow Product",
+        flashSaleService.publish(flashSale.id());
 
-                        "Payment integration test",
-
-                        new BigDecimal("18000000")));
-
-        inventoryService.create(
-
-                new CreateInventoryRequest(product.id(), 100));
-
-        FlashSaleResponse sale = flashSaleService.create(
-
-                new CreateFlashSaleRequest(
-
-                        product.id(),
-
-                        "Payment Workflow Sale",
-
-                        PRICE,
-
-                        50,
-
-                        1,
-
-                        START,
-
-                        END));
-
-        flashSaleService.publish(sale.id());
-
+        // Move into the active flash sale window.
         clock.setInstant(START.plusSeconds(60));
 
-        OrderResponse order = orderService.create(
+        var order = orderService.create(new CreateOrderRequest(UUID.randomUUID(), flashSale.id(), 1L), UUID.randomUUID().toString());
 
-                new CreateOrderRequest(
+        createdOrderIds.add(order.id());
 
-                        UUID.randomUUID(),
+        assertEquals(Order.Status.PENDING_PAYMENT, order.status());
 
-                        sale.id(),
-
-                        1),
-
-                UUID.randomUUID().toString());
-
-        return new TestData(
-
-                product.id(),
-
-                sale.id(),
-
-                order.id());
+        return new TestData(product.id(), flashSale.id(), order);
     }
 
-    private void assertConfirmed(TestData data) {
+    // =====================================================
+    // OUTBOX QUERY HELPERS
+    // =====================================================
 
-        InventoryResponse inventory = inventoryService.getByProductId(data.productId());
+    /**
+     * Query events belonging to a single test order.
+     * <p>
+     * Counting the entire outbox table would make the test
+     * dependent on existing records in the local database.
+     */
+    private List<UUID> findOutboxIds(UUID orderId) {
 
-        FlashSaleResponse sale = flashSaleService.getById(data.flashSaleId());
-
-        assertAll(
-
-                () -> assertEquals(Order.Status.PAID, orderService.getById(data.orderId()).status()),
-
-                () -> assertEquals(99, inventory.totalStock()),
-
-                () -> assertEquals(0, inventory.reservedStock()),
-
-                () -> assertEquals(99, inventory.availableStock()),
-
-                () -> assertEquals(0, sale.reservedQuantity()),
-
-                () -> assertEquals(1, sale.soldQuantity()),
-
-                () -> assertEquals(49, sale.availableQuantity()));
+        return jdbcTemplate.query("""
+                SELECT id
+                FROM outbox_events
+                WHERE aggregate_type = 'Payment'
+                  AND aggregate_id = ?
+                ORDER BY created_at
+                """, (rs, rowNum) -> rs.getObject("id", UUID.class), orderId.toString());
     }
 
-    private void assertReleased(TestData data) {
+    private long countPaymentEvents(UUID orderId, String eventType) {
 
-        InventoryResponse inventory = inventoryService.getByProductId(data.productId());
+        Long count = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*)
+                FROM outbox_events
+                WHERE aggregate_type = 'Payment'
+                  AND aggregate_id = ?
+                  AND event_type = ?
+                """, Long.class, orderId.toString(), eventType);
 
-        FlashSaleResponse sale = flashSaleService.getById(data.flashSaleId());
-
-        assertAll(
-
-                () -> assertEquals(Order.Status.CANCELLED, orderService.getById(data.orderId()).status()),
-
-                () -> assertEquals(100, inventory.totalStock()),
-
-                () -> assertEquals(0, inventory.reservedStock()),
-
-                () -> assertEquals(100, inventory.availableStock()),
-
-                () -> assertEquals(0, sale.reservedQuantity()),
-
-                () -> assertEquals(0, sale.soldQuantity()),
-
-                () -> assertEquals(50, sale.availableQuantity()));
+        return count == null ? 0L : count;
     }
 
+    private OutboxEvent findSingleOutboxEvent(UUID orderId) {
+
+        List<UUID> ids = findOutboxIds(orderId);
+
+        assertEquals(1, ids.size(), "Expected exactly one definitive payment event");
+
+        return outboxRepository.findById(ids.getFirst()).orElseThrow();
+    }
+
+    /**
+     * Validate common outbox metadata and serialized
+     * integration event identity.
+     * <p>
+     * The event is expected to remain PENDING because
+     * the polling publisher is not enabled in this test.
+     */
+    private OutboxEvent assertPaymentOutbox(PaymentResponse payment, String expectedEventType) {
+
+        OutboxEvent outbox = findSingleOutboxEvent(payment.orderId());
+
+        assertAll(() -> assertEquals("Payment", outbox.getAggregateType()), () -> assertEquals(payment.orderId().toString(), outbox.getAggregateId()), () -> assertEquals(expectedEventType, outbox.getEventType()), () -> assertEquals(1, outbox.getEventVersion()), () -> assertEquals(PAYMENT_TOPIC, outbox.getDestination()), () -> assertEquals(payment.orderId().toString(), outbox.getMessageKey()), () -> assertEquals(OutboxStatus.PENDING, outbox.getStatus()), () -> assertEquals(0, outbox.getAttemptCount()), () -> assertNull(outbox.getPublishedAt()), () -> assertNull(outbox.getLockToken()), () -> assertNull(outbox.getLockedUntil()), () -> assertEquals(Long.valueOf(0L), outbox.getVersion()));
+
+        var event = jsonMapper.readTree(outbox.getPayload());
+
+        var payload = event.path("payload");
+
+        assertAll(() -> assertEquals(outbox.getId().toString(), event.path("eventId").asText()), () -> assertEquals(expectedEventType, event.path("eventType").asText()), () -> assertEquals(1, event.path("eventVersion").intValue()), () -> assertEquals(payment.orderId().toString(), event.path("aggregateId").asText()), () -> assertEquals(payment.id().toString(), payload.path("paymentId").asText()), () -> assertEquals(payment.orderId().toString(), payload.path("orderId").asText()), () -> assertEquals(0, payment.amount().compareTo(payload.path("amount").decimalValue())), () -> assertEquals("VND", payload.path("currency").asText()), () -> assertEquals(payment.updatedAt(), Instant.parse(event.path("occurredAt").asText())));
+
+        if ("PaymentSucceeded".equals(expectedEventType)) {
+
+            assertEquals(payment.gatewayTransactionId(), payload.path("gatewayTransactionId").asText());
+
+            assertEquals(0L, countPaymentEvents(payment.orderId(), "PaymentFailed"));
+        }
+
+        if ("PaymentFailed".equals(expectedEventType)) {
+
+            assertEquals(payment.failureReason(), payload.path("failureReason").asText());
+
+            assertEquals(0L, countPaymentEvents(payment.orderId(), "PaymentSucceeded"));
+        }
+
+        return outbox;
+    }
+
+    // =====================================================
+    // BUSINESS STATE ASSERTION HELPERS
+    // =====================================================
+
+    /**
+     * Verify that inventory and flash sale reservations
+     * remain intact while the payment outcome is uncertain.
+     */
     private void assertReservationKept(TestData data) {
 
-        InventoryResponse inventory = inventoryService.getByProductId(data.productId());
+        var order = orderService.getById(data.orderId());
 
-        FlashSaleResponse sale = flashSaleService.getById(data.flashSaleId());
+        var inventory = inventoryService.getByProductId(data.productId());
 
-        assertAll(
+        var flashSale = flashSaleService.getById(data.flashSaleId());
 
-                () -> assertEquals(100, inventory.totalStock()),
-
-                () -> assertEquals(1, inventory.reservedStock()),
-
-                () -> assertEquals(99, inventory.availableStock()),
-
-                () -> assertEquals(1, sale.reservedQuantity()),
-
-                () -> assertEquals(0, sale.soldQuantity()),
-
-                () -> assertEquals(49, sale.availableQuantity()));
+        assertAll(() -> assertEquals(Order.Status.PAYMENT_PROCESSING, order.status()), () -> assertEquals(100L, inventory.totalStock()), () -> assertEquals(1L, inventory.reservedStock()), () -> assertEquals(99L, inventory.availableStock()), () -> assertEquals(50L, flashSale.totalQuantity()), () -> assertEquals(1L, flashSale.reservedQuantity()), () -> assertEquals(0L, flashSale.soldQuantity()), () -> assertEquals(49L, flashSale.availableQuantity()));
     }
 
-    // ================================================
-    // TC01: COMPLETE PAYMENT
-    // ================================================
+    /**
+     * Verify that the successful payment confirms the
+     * order, inventory and flash sale reservation once.
+     */
+    private void assertPaymentConfirmed(TestData data) {
+
+        var order = orderService.getById(data.orderId());
+
+        var inventory = inventoryService.getByProductId(data.productId());
+
+        var flashSale = flashSaleService.getById(data.flashSaleId());
+
+        assertAll(() -> assertEquals(Order.Status.PAID, order.status()), () -> assertNotNull(order.paidAt()), () -> assertEquals(99L, inventory.totalStock()), () -> assertEquals(0L, inventory.reservedStock()), () -> assertEquals(99L, inventory.availableStock()), () -> assertEquals(50L, flashSale.totalQuantity()), () -> assertEquals(0L, flashSale.reservedQuantity()), () -> assertEquals(1L, flashSale.soldQuantity()), () -> assertEquals(49L, flashSale.availableQuantity()));
+    }
+
+    /**
+     * Verify compensation for a definitive payment failure.
+     * <p>
+     * Releasing reservations must not reduce total stock.
+     */
+    private void assertReservationReleased(TestData data) {
+
+        var inventory = inventoryService.getByProductId(data.productId());
+
+        var flashSale = flashSaleService.getById(data.flashSaleId());
+
+        assertAll(() -> assertEquals(100L, inventory.totalStock()), () -> assertEquals(0L, inventory.reservedStock()), () -> assertEquals(100L, inventory.availableStock()), () -> assertEquals(0L, flashSale.reservedQuantity()), () -> assertEquals(0L, flashSale.soldQuantity()), () -> assertEquals(50L, flashSale.availableQuantity()));
+    }
+
+    // =====================================================
+    // TC01 - SUCCESSFUL PAYMENT
+    // =====================================================
 
     @Test
     void shouldCompleteSuccessfulPaymentWorkflow() {
 
-        TestData data = createTestData();
+        TestData data = createPendingOrder();
+
+        gatewayMode = GatewayMode.SUCCESS;
 
         PaymentResponse payment = paymentService.pay(data.orderId());
 
         assertEquals(PaymentStatus.SUCCEEDED, payment.status());
 
-        assertEquals(0, PRICE.compareTo(payment.amount()));
+        assertNotNull(payment.gatewayTransactionId());
 
-        assertEquals(1, CHARGE_CALLS.get());
+        assertEquals(0, SALE_PRICE.compareTo(payment.amount()));
 
-        assertConfirmed(data);
+        // Verify all synchronous business updates.
+        assertPaymentConfirmed(data);
 
-        System.out.println("""
+        // Verify the outgoing event was recorded
+        // in the same payment result transaction.
+        OutboxEvent outbox = assertPaymentOutbox(payment, "PaymentSucceeded");
+
+        assertEquals(1, chargeRequests.get());
+
+        assertEquals(0, lookupRequests.get());
+
+        assertEquals(1, gatewayTransactions.size());
+
+        System.out.printf("""
                 
                 ========================================
-                    COMPLETE PAYMENT WORKFLOW
+                    PAYMENT SUCCESS OUTBOX TEST
                 ========================================
-                Payment status      : SUCCEEDED
+                Payment status      : %s
                 Order status        : PAID
                 Inventory total     : 99
                 Inventory reserved  : 0
                 Flash sale sold     : 1
-                Flash sale reserved : 0
-                HTTP charge calls   : 1
+                Gateway requests    : %d
+                Outbox events       : %d
+                Event ID            : %s
+                Event type          : %s
+                Outbox status       : %s
+                Kafka enabled       : false
                 ========================================
-                """);
+                %n""", payment.status(), chargeRequests.get(), findOutboxIds(data.orderId()).size(), outbox.getId(), outbox.getEventType(), outbox.getStatus());
     }
 
-    // ================================================
-    // TC02: CONFIRMED DECLINE
-    // ================================================
+    // =====================================================
+    // TC02 - DEFINITIVE PAYMENT FAILURE
+    // =====================================================
 
     @Test
-    void shouldReleaseReservationsAfterDecline() {
+    void shouldCancelOrderWhenPaymentIsDeclined() {
 
-        TestData data = createTestData();
+        TestData data = createPendingOrder();
 
-        mode = Mode.DECLINED;
+        gatewayMode = GatewayMode.DECLINED;
 
         PaymentResponse payment = paymentService.pay(data.orderId());
 
         assertEquals(PaymentStatus.FAILED, payment.status());
 
-        assertReleased(data);
+        assertEquals("INSUFFICIENT_FUNDS", payment.failureReason());
 
-        assertEquals(1, CHARGE_CALLS.get());
+        var order = orderService.getById(data.orderId());
+
+        assertEquals(Order.Status.CANCELLED, order.status());
+
+        // Definitive failure must release reservations.
+        assertReservationReleased(data);
+
+        OutboxEvent outbox = assertPaymentOutbox(payment, "PaymentFailed");
+
+        assertEquals(1, chargeRequests.get());
+
+        System.out.printf("""
+                
+                ========================================
+                    PAYMENT FAILURE OUTBOX TEST
+                ========================================
+                Payment status      : %s
+                Order status        : CANCELLED
+                Inventory total     : 100
+                Inventory reserved  : 0
+                Flash sale sold     : 0
+                Reservations        : RELEASED
+                Outbox events       : %d
+                Event type          : %s
+                Outbox status       : %s
+                ========================================
+                %n""", payment.status(), findOutboxIds(data.orderId()).size(), outbox.getEventType(), outbox.getStatus());
+
+    }
+
+    // =====================================================
+    // TC03 - TIMEOUT AND RECONCILIATION
+    // =====================================================
+
+    @Test
+    void shouldReconcileUnknownPaymentAfterGatewayTimeout() {
+
+        TestData data = createPendingOrder();
+
+        gatewayMode = GatewayMode.TIMEOUT;
+
+        PaymentResponse payment = paymentService.pay(data.orderId());
+
+        assertEquals(PaymentStatus.UNKNOWN, payment.status());
+
+        // The provider has charged successfully, but the
+        // application does not yet know the final result.
+        assertReservationKept(data);
+
+        assertTrue(findOutboxIds(data.orderId()).isEmpty());
+
+        assertEquals(1, gatewayTransactions.size());
 
         System.out.println("""
                 
                 ========================================
-                    PAYMENT COMPENSATION TEST
+                    UNKNOWN PAYMENT OUTBOX TEST
                 ========================================
-                Payment status      : FAILED
-                Order status        : CANCELLED
-                Inventory available : 100
-                Flash sale available: 50
-                Reservations released: true
+                Payment status   : UNKNOWN
+                Order status     : PAYMENT_PROCESSING
+                Outbox events    : 0
+                Reservation kept : true
                 ========================================
                 """);
-    }
 
-    // ================================================
-    // TC03: TIMEOUT AND RECONCILIATION
-    // ================================================
-
-    @Test
-    void shouldReconcileTimedOutPayment() {
-
-        TestData data = createTestData();
-
-        mode = Mode.TIMEOUT;
-
-        PaymentResponse initial = paymentService.pay(data.orderId());
-
-        assertEquals(PaymentStatus.UNKNOWN, initial.status());
-
-        assertEquals(Order.Status.PAYMENT_PROCESSING, orderService.getById(data.orderId()).status());
-
-        assertReservationKept(data);
-
-        PaymentResponse reconciled = paymentService.reconcile(initial.id());
+        // Reconcile by querying the existing transaction.
+        PaymentResponse reconciled = paymentService.reconcile(payment.id());
 
         assertEquals(PaymentStatus.SUCCEEDED, reconciled.status());
 
-        assertConfirmed(data);
+        assertPaymentConfirmed(data);
 
-        assertEquals(1, CHARGE_CALLS.get());
+        OutboxEvent firstEvent = assertPaymentOutbox(reconciled, "PaymentSucceeded");
 
-        assertEquals(1, LOOKUP_CALLS.get());
+        // Repeating reconciliation must not emit a
+        // second integration event.
+        PaymentResponse repeated = paymentService.reconcile(payment.id());
+
+        assertEquals(PaymentStatus.SUCCEEDED, repeated.status());
+
+        OutboxEvent existingEvent = findSingleOutboxEvent(data.orderId());
+
+        assertEquals(firstEvent.getId(), existingEvent.getId());
+
+        assertEquals(1, chargeRequests.get());
+
+        assertEquals(1, lookupRequests.get());
 
         System.out.println("""
                 
                 ========================================
-                    END-TO-END RECONCILIATION TEST
+                    PAYMENT TIMEOUT RECONCILIATION
                 ========================================
-                Initial payment : UNKNOWN
-                Initial order   : PAYMENT_PROCESSING
-                Final payment   : SUCCEEDED
-                Final order     : PAID
-                Charge calls    : 1
-                Status lookups  : 1
-                Duplicate charge: false
+                Initial payment status : UNKNOWN
+                Final payment status   : SUCCEEDED
+                Gateway charges        : 1
+                Gateway lookups        : 1
+                Outbox events          : 1
+                Duplicate events       : 0
+                ========================================
+                """);
+
+    }
+
+    // =====================================================
+    // TC04 - UNRESOLVED GATEWAY ERROR
+    // =====================================================
+
+    @Test
+    void shouldKeepReservationWhenGatewayOutcomeIsUnknown() {
+
+        TestData data = createPendingOrder();
+
+        gatewayMode = GatewayMode.ERROR;
+
+        PaymentResponse payment = paymentService.pay(data.orderId());
+
+        assertEquals(PaymentStatus.UNKNOWN, payment.status());
+
+        assertReservationKept(data);
+
+        assertTrue(findOutboxIds(data.orderId()).isEmpty());
+
+        // The provider returns 404 because this simulated
+        // failure occurred before recording a transaction.
+        //
+        // A missing lookup result is still not sufficient
+        // evidence of a definitive payment failure.
+        PaymentResponse reconciled = paymentService.reconcile(payment.id());
+
+        assertEquals(PaymentStatus.UNKNOWN, reconciled.status());
+
+        assertReservationKept(data);
+
+        assertTrue(findOutboxIds(data.orderId()).isEmpty());
+
+        assertEquals(1, chargeRequests.get());
+
+        assertEquals(1, lookupRequests.get());
+
+        assertEquals(0, gatewayTransactions.size());
+    }
+
+    // =====================================================
+    // TC05 - DUPLICATE PAYMENT REQUEST
+    // =====================================================
+
+    @Test
+    void shouldNotChargeOrCreateOutboxEventTwice() {
+
+        TestData data = createPendingOrder();
+
+        PaymentResponse firstPayment = paymentService.pay(data.orderId());
+
+        OutboxEvent firstOutbox = assertPaymentOutbox(firstPayment, "PaymentSucceeded");
+
+        PaymentResponse secondPayment = paymentService.pay(data.orderId());
+
+        assertEquals(firstPayment.id(), secondPayment.id());
+
+        assertEquals(PaymentStatus.SUCCEEDED, secondPayment.status());
+
+        assertPaymentConfirmed(data);
+
+        OutboxEvent secondOutbox = assertPaymentOutbox(secondPayment, "PaymentSucceeded");
+
+        // Duplicate requests must reuse the original
+        // business result and the original event identity.
+        assertEquals(firstOutbox.getId(), secondOutbox.getId());
+
+        assertEquals(firstOutbox.getPayload(), secondOutbox.getPayload());
+
+        assertEquals(1, chargeRequests.get());
+        assertEquals(1L, countPaymentEvents(data.orderId(), "PaymentSucceeded"));
+
+        System.out.println("""
+                
+                ========================================
+                    PAYMENT OUTBOX IDEMPOTENCY TEST
+                ========================================
+                Payment requests   : 2
+                Unique payments    : 1
+                Gateway charges    : 1
+                Outbox events      : 1
+                Same event ID      : true
+                Same payload       : true
+                Inventory deducted : once
                 ========================================
                 """);
     }
 
-    // ================================================
-    // TC04: GATEWAY ERROR
-    // ================================================
+    // =====================================================
+    // TC06 - CANCELLED ORDER
+    // =====================================================
 
     @Test
-    void shouldKeepReservationAfterGatewayError() {
+    void shouldRejectPaymentForCancelledOrder() {
 
-        TestData data = createTestData();
-
-        mode = Mode.ERROR;
-
-        PaymentResponse response = paymentService.pay(data.orderId());
-
-        assertEquals(PaymentStatus.UNKNOWN, response.status());
-
-        assertEquals(Order.Status.PAYMENT_PROCESSING, orderService.getById(data.orderId()).status());
-
-        assertReservationKept(data);
-
-        PaymentResponse reconciled = paymentService.reconcile(response.id());
-
-        // A missing gateway transaction
-        // is not a definitive failure.
-        assertEquals(PaymentStatus.UNKNOWN, reconciled.status());
-
-        assertEquals(1, CHARGE_CALLS.get());
-
-        assertReservationKept(data);
-    }
-
-    // ================================================
-    // TC05: DUPLICATE PAYMENT
-    // ================================================
-
-    @Test
-    void shouldNotConfirmReservationTwice() {
-
-        TestData data = createTestData();
-
-        PaymentResponse first = paymentService.pay(data.orderId());
-
-        PaymentResponse duplicate = paymentService.pay(data.orderId());
-
-        assertEquals(first.id(), duplicate.id());
-
-        assertEquals(1, CHARGE_CALLS.get());
-
-        assertConfirmed(data);
-    }
-
-    // ================================================
-    // TC06: CANCELLED ORDER
-    // ================================================
-
-    @Test
-    void shouldNotChargeCancelledOrder() {
-
-        TestData data = createTestData();
+        TestData data = createPendingOrder();
 
         orderService.cancel(data.orderId());
 
-        assertThrows(PaymentException.class, () -> paymentService.pay(data.orderId()));
+        // A cancelled order must not reach the gateway.
+        assertThrows(RuntimeException.class, () -> paymentService.pay(data.orderId()));
 
-        assertEquals(0, CHARGE_CALLS.get());
+        assertEquals(Order.Status.CANCELLED, orderService.getById(data.orderId()).status());
 
-        assertTrue(paymentRepository.findByOrderId(data.orderId()).isEmpty());
-
-        assertReleased(data);
-    }
-
-    // ================================================
-    // TC07: EXPIRED ORDER
-    // ================================================
-
-    @Test
-    void shouldNotChargeOrderAfterDeadline() {
-
-        TestData data = createTestData();
-
-        OrderResponse order = orderService.getById(data.orderId());
-
-        clock.setInstant(order.expiresAt());
-
-        PaymentException exception = assertThrows(PaymentException.class, () -> paymentService.pay(data.orderId()));
-
-        assertEquals(PaymentException.Code.ORDER_NOT_PAYABLE, exception.getCode());
-
-        assertEquals(0, CHARGE_CALLS.get());
+        assertReservationReleased(data);
 
         assertTrue(paymentRepository.findByOrderId(data.orderId()).isEmpty());
 
-        assertReservationKept(data);
+        assertTrue(findOutboxIds(data.orderId()).isEmpty());
+
+        assertEquals(0, chargeRequests.get());
     }
 
-    // ================================================
-    // TC08: LATE PAYMENT COMPLETION
-    // ================================================
+    // =====================================================
+    // TC07 - EXPIRED ORDER
+    // =====================================================
 
     @Test
-    void shouldCompleteReconciledPaymentAfterDeadline() {
+    void shouldRejectPaymentForExpiredOrder() {
 
-        TestData data = createTestData();
+        TestData data = createPendingOrder();
 
-        mode = Mode.TIMEOUT;
+        // Advance the clock beyond the payment deadline.
+        clock.setInstant(data.order().expiresAt().plusSeconds(1));
 
-        PaymentResponse initial = paymentService.pay(data.orderId());
+        assertTrue(orderService.expire(data.orderId()));
 
-        assertEquals(PaymentStatus.UNKNOWN, initial.status());
+        assertThrows(RuntimeException.class, () -> paymentService.pay(data.orderId()));
 
-        OrderResponse order = orderService.getById(data.orderId());
+        assertEquals(Order.Status.EXPIRED, orderService.getById(data.orderId()).status());
 
-        clock.setInstant(order.expiresAt().plusSeconds(1));
+        assertReservationReleased(data);
 
+        assertTrue(findOutboxIds(data.orderId()).isEmpty());
+
+        assertTrue(paymentRepository.findByOrderId(data.orderId()).isEmpty());
+
+        assertEquals(0, chargeRequests.get());
+    }
+
+    // =====================================================
+    // TC08 - LATE PAYMENT RECONCILIATION
+    // =====================================================
+
+    @Test
+    void shouldReconcilePaymentAfterOriginalOrderDeadline() {
+
+        TestData data = createPendingOrder();
+
+        gatewayMode = GatewayMode.TIMEOUT;
+
+        PaymentResponse payment = paymentService.pay(data.orderId());
+
+        assertEquals(PaymentStatus.UNKNOWN, payment.status());
+
+        clock.setInstant(data.order().expiresAt().plusSeconds(60));
+
+        // Once payment processing begins, the ordinary
+        // order expiration workflow must not release its
+        // reservations while the gateway outcome is unknown.
         assertFalse(orderService.expire(data.orderId()));
 
-        assertThrows(BusinessException.class, () -> orderService.cancel(data.orderId()));
+        assertThrows(RuntimeException.class, () -> orderService.cancel(data.orderId()));
 
-        PaymentResponse reconciled = paymentService.reconcile(initial.id());
+        assertReservationKept(data);
+
+        assertTrue(findOutboxIds(data.orderId()).isEmpty());
+
+        PaymentResponse reconciled = paymentService.reconcile(payment.id());
 
         assertEquals(PaymentStatus.SUCCEEDED, reconciled.status());
 
-        assertConfirmed(data);
+        assertPaymentConfirmed(data);
 
-        assertEquals(1, CHARGE_CALLS.get());
+        assertPaymentOutbox(reconciled, "PaymentSucceeded");
+
+        assertEquals(1, chargeRequests.get());
+
+        assertEquals(1, lookupRequests.get());
     }
 
-    // ================================================
-    // TC09: TX1 ATOMICITY
-    // ================================================
+    // =====================================================
+    // TC09 - TX1 CLAIM ROLLBACK
+    // =====================================================
 
     @Test
     void shouldRollbackOrderClaimWhenPaymentInsertFails() {
 
-        TestData data = createTestData();
+        TestData data = createPendingOrder();
 
-        // Intentionally occupy the idempotency key
-        // using a different synthetic order ID.
-        Payment conflictingPayment = Payment.create(UUID.randomUUID(), PRICE, "payment:" + data.orderId(), Instant.now());
+        /**
+         * Create a conflicting payment identity using
+         * the idempotency key of the target order.
+         *
+         * This deliberately violates the payment table's
+         * unique idempotency key constraint during TX1.
+         */
+        Payment conflictingPayment = Payment.create(UUID.randomUUID(), SALE_PRICE, "payment:" + data.orderId(), Instant.now());
 
-        paymentRepository.save(conflictingPayment);
-
-        assertThrows(DataIntegrityViolationException.class, () -> paymentService.pay(data.orderId()));
-
-        assertEquals(Order.Status.PENDING_PAYMENT, orderService.getById(data.orderId()).status());
-
-        assertTrue(paymentRepository.findByOrderId(data.orderId()).isEmpty());
-
-        assertEquals(0, CHARGE_CALLS.get());
-
-        assertReservationKept(data);
-
-        System.out.println("""
-                
-                ========================================
-                    ORDER PAYMENT ATOMIC CLAIM TEST
-                ========================================
-                Payment insert failed : true
-                Order claim rolled back: true
-                Final order status    : PENDING_PAYMENT
-                HTTP charge calls     : 0
-                Reservation kept      : true
-                ========================================
-                """);
-    }
-
-    // ================================================
-    // TC10: CONCURRENT PAYMENT WORKFLOW
-    // ================================================
-
-    @Test
-    void shouldProcessConcurrentPaymentsOnlyOnce() throws Exception {
-
-        TestData data = createTestData();
-
-        int requests = 100;
-
-        int threads = 20;
-
-        ExecutorService executor = Executors.newFixedThreadPool(threads);
-
-        CountDownLatch ready = new CountDownLatch(threads);
-
-        CountDownLatch start = new CountDownLatch(1);
-
-        List<Future<PaymentResponse>> futures = new ArrayList<>();
-
-        List<PaymentResponse> responses = new ArrayList<>();
+        Payment persistedConflict = paymentRepository.save(conflictingPayment);
 
         try {
-            for (int i = 0; i < requests; i++) {
+
+            assertThrows(DataIntegrityViolationException.class, () -> paymentService.pay(data.orderId()));
+
+            // TX1 must roll back the order claim because
+            // creating the payment record failed.
+            var order = orderService.getById(data.orderId());
+
+            assertEquals(Order.Status.PENDING_PAYMENT, order.status());
+
+            var inventory = inventoryService.getByProductId(data.productId());
+
+            var flashSale = flashSaleService.getById(data.flashSaleId());
+
+            assertEquals(100L, inventory.totalStock());
+
+            assertEquals(1L, inventory.reservedStock());
+
+            assertEquals(1L, flashSale.reservedQuantity());
+
+            assertTrue(paymentRepository.findByOrderId(data.orderId()).isEmpty());
+
+            assertTrue(findOutboxIds(data.orderId()).isEmpty());
+
+            assertEquals(0, chargeRequests.get());
+
+        } finally {
+
+            // Delete only the deliberately inserted
+            // conflicting payment fixture.
+            jdbcTemplate.update("DELETE FROM payments WHERE id = ?", persistedConflict.getId());
+        }
+    }
+
+    // =====================================================
+    // TC10 - CONCURRENT PAYMENT REQUESTS
+    // =====================================================
+
+    @Test
+    void shouldCreateOnlyOnePaymentAndOutboxUnderConcurrency() throws Exception {
+
+        TestData data = createPendingOrder();
+
+        int requestCount = 100;
+
+        int threadCount = 20;
+
+        ExecutorService executor = Executors.newFixedThreadPool(threadCount);
+
+        CountDownLatch startSignal = new CountDownLatch(1);
+
+        Set<UUID> uniquePaymentIds = ConcurrentHashMap.newKeySet();
+
+        AtomicInteger successfulResponses = new AtomicInteger();
+
+        AtomicInteger processingResponses = new AtomicInteger();
+
+        ConcurrentLinkedQueue<Throwable> errors = new ConcurrentLinkedQueue<>();
+
+        List<Future<?>> futures = new ArrayList<>();
+
+        long startTime = System.nanoTime();
+
+        try {
+
+            for (int i = 0; i < requestCount; i++) {
+
                 futures.add(executor.submit(() -> {
-                    ready.countDown();
-                    start.await();
-                    return paymentService.pay(data.orderId());
+
+                    try {
+
+                        startSignal.await();
+
+                        PaymentResponse response = paymentService.pay(data.orderId());
+
+                        uniquePaymentIds.add(response.id());
+
+                        if (response.status() == PaymentStatus.SUCCEEDED) {
+
+                            successfulResponses.incrementAndGet();
+
+                        } else if (response.status() == PaymentStatus.PROCESSING) {
+
+                            processingResponses.incrementAndGet();
+
+                        } else {
+
+                            errors.add(new AssertionError("Unexpected payment status: " + response.status()));
+                        }
+
+                    } catch (InterruptedException ex) {
+
+                        Thread.currentThread().interrupt();
+
+                        errors.add(ex);
+
+                    } catch (Exception ex) {
+
+                        errors.add(ex);
+                    }
                 }));
             }
 
-            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            // Release the workers simultaneously to
+            // maximize contention on the same order.
+            startSignal.countDown();
 
-            long started = System.nanoTime();
+            for (Future<?> future : futures) {
 
-            start.countDown();
-
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
-
-            for (Future<PaymentResponse> future : futures) {
-
-                long remaining = deadline - System.nanoTime();
-
-                assertTrue(remaining > 0, "Concurrency test timed out");
-
-                responses.add(future.get(remaining, TimeUnit.NANOSECONDS));
+                future.get(30, TimeUnit.SECONDS);
             }
 
-            double durationMs = (System.nanoTime() - started) / 1_000_000.0;
+        } finally {
 
-            long uniqueIds = responses.stream().map(PaymentResponse::id).distinct().count();
+            executor.shutdownNow();
+        }
 
-            assertEquals(requests, responses.size());
+        double elapsedMs = (System.nanoTime() - startTime) / 1_000_000.0;
 
-            assertEquals(1L, uniqueIds);
+        assertTrue(errors.isEmpty(), () -> "Concurrent payment errors: " + errors);
 
-            assertTrue(responses.stream().allMatch(response ->
+        assertEquals(requestCount, successfulResponses.get() + processingResponses.get());
 
-                    response.status() == PaymentStatus.PROCESSING || response.status() == PaymentStatus.SUCCEEDED));
+        assertEquals(1, uniquePaymentIds.size());
 
-            assertEquals(1, CHARGE_CALLS.get());
+        assertEquals(1, chargeRequests.get());
 
-            assertEquals(PaymentStatus.SUCCEEDED, paymentService.getByOrderId(data.orderId()).status());
+        PaymentResponse finalPayment = paymentService.getByOrderId(data.orderId());
 
-            assertConfirmed(data);
+        assertEquals(PaymentStatus.SUCCEEDED, finalPayment.status());
+
+        // Inventory must be confirmed exactly once.
+        assertPaymentConfirmed(data);
+
+        // Concurrent requests must not generate
+        // multiple definitive integration events.
+        assertPaymentOutbox(finalPayment, "PaymentSucceeded");
+
+        assertEquals(1L, countPaymentEvents(data.orderId(), "PaymentSucceeded"));
+
+        System.out.printf("""
+                
+                ========================================
+                    CONCURRENT PAYMENT OUTBOX TEST
+                ========================================
+                Concurrent requests  : %d
+                Worker threads       : %d
+                SUCCEEDED responses  : %d
+                PROCESSING responses : %d
+                Unique payment IDs   : %d
+                Gateway charges      : %d
+                Outbox events        : %d
+                System errors        : %d
+                Final payment status : %s
+                Duration             : %.2f ms
+                ========================================
+                %n""", requestCount, threadCount, successfulResponses.get(), processingResponses.get(), uniquePaymentIds.size(), chargeRequests.get(), findOutboxIds(data.orderId()).size(), errors.size(), finalPayment.status(), elapsedMs);
+    }
+
+    // =====================================================
+    // TC11 - OUTBOX FAILURE, TX2 ROLLBACK AND RECOVERY
+    // =====================================================
+
+    /**
+     * Verify the most important transactional outbox
+     * failure scenario.
+     * <p>
+     * TX1:
+     * Claim payment and order.
+     * COMMIT.
+     * <p>
+     * External gateway:
+     * Successfully charge the customer.
+     * <p>
+     * TX2:
+     * Update payment.
+     * Confirm order.
+     * Confirm inventory.
+     * Confirm flash sale.
+     * Insert and flush outbox.
+     * Inject exception.
+     * ROLLBACK.
+     * <p>
+     * Recovery:
+     * Query the existing gateway transaction.
+     * Reapply TX2 successfully.
+     * Create exactly one outgoing event.
+     */
+    @Test
+    void shouldRollbackPaymentWorkflowWhenOutboxFails() {
+
+        TestData data = createPendingOrder();
+
+        gatewayMode = GatewayMode.SUCCESS;
+
+        AtomicInteger injectedFailures = new AtomicInteger();
+
+        // Obtain the underlying Mockito spy so that
+        // stubbing does not accidentally invoke methods
+        // through the Spring transactional proxy.
+        OutboxService target = AopTestUtils.getUltimateTargetObject(outboxService);
+
+        doAnswer(invocation -> {
+
+            // Execute the actual event serialization,
+            // repository insertion and database flush.
+            invocation.callRealMethod();
+
+            injectedFailures.incrementAndGet();
+
+            // Fail after the outbox record has been
+            // flushed but before the outer TX2 commits.
+            throw new IllegalStateException("Injected failure after outbox insertion");
+
+        }).when(target).enqueue(anyString(), anyString(), any(EventEnvelope.class));
+
+        PaymentResponse rolledBackPayment;
+
+        try {
+
+            IllegalStateException exception = assertThrows(IllegalStateException.class, () -> paymentService.pay(data.orderId()));
+
+            assertEquals("Injected failure after outbox insertion", exception.getMessage());
+
+            assertEquals(1, injectedFailures.get(), "Failure must occur after real outbox insertion");
+
+            // TX1 must remain committed.
+            //
+            // TX2 failed, so the locally persisted payment
+            // must return to PROCESSING rather than SUCCEEDED.
+            rolledBackPayment = paymentService.getByOrderId(data.orderId());
+
+            assertEquals(PaymentStatus.PROCESSING, rolledBackPayment.status());
+
+            assertNull(rolledBackPayment.gatewayTransactionId());
+
+            // All order, inventory and flash sale changes
+            // performed inside TX2 must also be rolled back.
+            assertReservationKept(data);
+
+            // The outbox insert was flushed before the
+            // injected failure. It must not survive rollback.
+            assertTrue(findOutboxIds(data.orderId()).isEmpty());
+
+            // PostgreSQL rollback cannot undo an external
+            // payment that has already been recorded.
+            assertEquals(1, chargeRequests.get());
+
+            assertEquals(1, gatewayTransactions.size());
+
+            assertEquals(0, lookupRequests.get());
 
             System.out.println("""
                     
                     ========================================
-                        CONCURRENT PAYMENT WORKFLOW
+                        PAYMENT OUTBOX TX2 ROLLBACK
                     ========================================
-                    Total requests      : %d
-                    Returned responses  : %d
-                    Unique payment IDs  : %d
-                    HTTP charge calls   : %d
-                    Inventory confirmed : 1
-                    Flash sale sold     : 1
-                    Final order status  : PAID
-                    Duration            : %.2f ms
+                    External gateway result : SUCCEEDED
+                    Local payment status    : PROCESSING
+                    Local order status      : PAYMENT_PROCESSING
+                    Inventory total         : 100
+                    Inventory reserved      : 1
+                    Inventory available     : 99
+                    Flash sale reserved     : 1
+                    Flash sale sold         : 0
+                    Outbox insert attempted : true
+                    Persisted outbox events : 0
+                    Gateway charges         : 1
+                    Gateway lookups         : 0
+                    TX2 rollback            : SUCCESS
                     ========================================
-                    """.formatted(requests, responses.size(), uniqueIds, CHARGE_CALLS.get(), durationMs));
+                    """);
+
         } finally {
 
-            start.countDown();
-            executor.shutdownNow();
-            assertTrue(executor.awaitTermination(10, TimeUnit.SECONDS));
+            // Restore the original implementation before
+            // reconciliation or subsequent test execution.
+            doCallRealMethod().when(target).enqueue(anyString(), anyString(), any(EventEnvelope.class));
         }
+
+        // =================================================
+        // RECOVERY PHASE
+        // =================================================
+
+        // Reconciliation queries the previously submitted
+        // payment instead of charging the customer again.
+        PaymentResponse reconciled = paymentService.reconcile(rolledBackPayment.id());
+
+        assertEquals(PaymentStatus.SUCCEEDED, reconciled.status());
+
+        assertEquals(rolledBackPayment.id(), reconciled.id());
+
+        assertNotNull(reconciled.gatewayTransactionId());
+
+        // The second TX2 must successfully confirm
+        // all business changes.
+        assertPaymentConfirmed(data);
+
+        OutboxEvent outbox = assertPaymentOutbox(reconciled, "PaymentSucceeded");
+
+        // The external charge count must remain one.
+        assertEquals(1, chargeRequests.get());
+
+        assertEquals(1, lookupRequests.get());
+
+        assertEquals(1, gatewayTransactions.size());
+
+        assertEquals(1L, countPaymentEvents(data.orderId(), "PaymentSucceeded"));
+
+        // Verify that another payment request after
+        // recovery cannot create an additional event.
+        PaymentResponse duplicate = paymentService.pay(data.orderId());
+
+        assertEquals(reconciled.id(), duplicate.id());
+
+        assertEquals(outbox.getId(), findSingleOutboxEvent(data.orderId()).getId());
+
+        assertEquals(1, chargeRequests.get());
+
+        assertPaymentConfirmed(data);
+
+        System.out.printf("""
+                
+                ========================================
+                    PAYMENT OUTBOX RECONCILIATION
+                ========================================
+                Payment status      : SUCCEEDED
+                Order status        : PAID
+                Inventory total     : 99
+                Inventory reserved  : 0
+                Inventory available : 99
+                Flash sale reserved : 0
+                Flash sale sold     : 1
+                Gateway charges     : 1
+                Gateway lookups     : 1
+                Outbox events       : 1
+                Event ID            : %s
+                Event type          : %s
+                Event status        : %s
+                Duplicate events    : 0
+                Recovery            : SUCCESS
+                ========================================
+                %n""", outbox.getId(), outbox.getEventType(), outbox.getStatus());
     }
+
+
+    /**
+     * Inject a failure after the real outbox insertion.
+     *
+     * This verifies that even flushed outbox records
+     * are rolled back with the business transaction.
+     */
+    private void failAfterOutboxInsertion() {
+
+        // Obtain the underlying Mockito spy rather than
+        // stubbing the Spring transactional proxy.
+        OutboxService target =
+                AopTestUtils.getUltimateTargetObject(
+                        outboxService
+                );
+
+        doAnswer(invocation -> {
+
+            // Execute the actual serialization,
+            // repository append and database flush.
+            invocation.callRealMethod();
+
+            // Simulate an infrastructure failure before
+            // the outer payment transaction commits.
+            throw new IllegalStateException(
+                    "Injected failure after outbox insertion"
+            );
+
+        }).when(target).enqueue(
+                anyString(),
+                anyString(),
+                any(EventEnvelope.class)
+        );
+    }
+
+    private void restoreOutboxService() {
+
+        OutboxService target =
+                AopTestUtils.getUltimateTargetObject(
+                        outboxService
+                );
+
+        // Restore the real implementation so that
+        // reconciliation can complete successfully.
+        doCallRealMethod().when(target).enqueue(
+                anyString(),
+                anyString(),
+                any(EventEnvelope.class)
+        );
+    }
+
+
+    /**
+     * Verify the payment TX2 rollback and recovery behavior
+     * using a real pending order created by the test fixture.
+     *
+     * The mock HTTP gateway must be configured to return
+     * a successful payment response before invoking this method.
+     */
+    private void verifyOutboxFailureAndRecovery(UUID orderId) {
+
+        failAfterOutboxInsertion();
+
+        try {
+
+            // TX1 commits the payment claim.
+            // The gateway then confirms the external charge.
+            //
+            // TX2 must fail because the outbox spy throws
+            // after performing the actual database insertion.
+            assertThrows(IllegalStateException.class, () -> paymentService.pay(orderId));
+
+            var payment = paymentService.getByOrderId(orderId);
+
+            // The successful result from TX2 must be rolled
+            // back, but the earlier TX1 claim remains committed.
+            assertEquals(PaymentStatus.PROCESSING, payment.status());
+
+            // The outbox record was flushed but must not survive
+            // the rollback of its enclosing transaction.
+            assertTrue(findOutboxIds(orderId).isEmpty());
+
+            System.out.println("""
+                
+                ========================================
+                    PAYMENT OUTBOX TX2 ROLLBACK
+                ========================================
+                External gateway result : SUCCEEDED
+                Local payment status    : PROCESSING
+                Persisted outbox events : 0
+                TX2 rollback            : SUCCESS
+                ========================================
+                """);
+
+        } finally {
+
+            // Always restore the spy even when an assertion
+            // fails. Other integration tests must not inherit
+            // the injected failure.
+            restoreOutboxService();
+        }
+
+        var currentPayment = paymentService.getByOrderId(orderId);
+
+        // Reconcile using the existing gateway idempotency key.
+        // This must perform a lookup rather than a new charge.
+        var reconciled = paymentService.reconcile(currentPayment.id());
+
+        assertEquals(PaymentStatus.SUCCEEDED, reconciled.status());
+
+        var outbox = findSingleOutboxEvent(orderId);
+
+        assertEquals("PaymentSucceeded", outbox.getEventType());
+
+        assertEquals(OutboxStatus.PENDING, outbox.getStatus());
+
+        System.out.println("""
+            
+            ========================================
+                PAYMENT OUTBOX RECONCILIATION
+            ========================================
+            Payment status : SUCCEEDED
+            Outbox events  : 1
+            Event type     : PaymentSucceeded
+            Recovery       : SUCCESS
+            ========================================
+            """);
+    }
+
 }

@@ -102,10 +102,34 @@ app:
     kafka:
       enabled: false    # Chỉ bật Kafka Adapter và Kafka Lab trong những test hoặc môi trường thực sự cần Kafka.
 
+      topics:
+        # Business payment integration events.
+        payment-events: flashcommerce.payment.events.v1
+
       lab:
         enabled: false
         topic: flashcommerce.lab.spring.events.v1
         group-id: flashcommerce.spring.lab.v1
+
+    outbox:
+      # Keep polling disabled by default until the
+      # publication workflow is fully verified.
+      enabled: false
+
+      # Maximum number of events attempted per cycle.
+      batch-size: 10
+
+      # Wait after each polling cycle completes.
+      poll-interval-ms: 1000
+
+      # Ownership expiration for crashed workers.
+      lease-duration: 90s
+
+      # Maximum local wait for Kafka acknowledgment.
+      ack-timeout: 40s
+
+      # Includes the initial publication attempt.
+      max-attempts: 5
 
   cache:
     product:

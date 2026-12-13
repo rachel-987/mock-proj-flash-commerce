@@ -28,10 +28,7 @@ public class KafkaTopicConfiguration {
     @ConditionalOnProperty(name = "app.messaging.kafka.lab.enabled", havingValue = "true")
     public NewTopic labEventTopic(@Value("${app.messaging.kafka.lab.topic}") String topic) {
 
-        return TopicBuilder.name(topic)
-                .partitions(PARTITION_COUNT)
-                .replicas(REPLICATION_FACTOR)
-                .build();
+        return TopicBuilder.name(topic).partitions(PARTITION_COUNT).replicas(REPLICATION_FACTOR).build();
     }
 
     @Bean
@@ -40,9 +37,28 @@ public class KafkaTopicConfiguration {
 
         // Keep the same number of partitions as the source topic
         // because the recoverer preserves the original partition.
-        return TopicBuilder.name(topic + ".DLT")
-                .partitions(PARTITION_COUNT)
-                .replicas(REPLICATION_FACTOR)
-                .build();
+        return TopicBuilder.name(topic + ".DLT").partitions(PARTITION_COUNT).replicas(REPLICATION_FACTOR).build();
+    }
+
+    /**
+     * Business topic for definitive payment outcomes.
+     * <p>
+     * Keep topic provisioning independent from event recording.
+     * The application may enqueue events while Kafka is disabled.
+     */
+    @Bean
+    public NewTopic paymentEventsTopic(@Value("${app.messaging.kafka.topics.payment-events}") String topic) {
+
+        return TopicBuilder.name(topic).partitions(PARTITION_COUNT).replicas(REPLICATION_FACTOR).build();
+    }
+
+    /**
+     * Dead letter topic for unrecoverable payment
+     * consumer processing failures.
+     */
+    @Bean
+    public NewTopic paymentEventsDeadLetterTopic(@Value("${app.messaging.kafka.topics.payment-events}") String topic) {
+
+        return TopicBuilder.name(topic + ".DLT").partitions(PARTITION_COUNT).replicas(REPLICATION_FACTOR).build();
     }
 }

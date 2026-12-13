@@ -9,6 +9,9 @@ import fstr.mock.flash_commerce.payment.model.Payment;
 import fstr.mock.flash_commerce.payment.port.OrderPaymentPort;
 import fstr.mock.flash_commerce.payment.port.OrderPaymentSnapshot;
 import fstr.mock.flash_commerce.payment.repository.PaymentRepository;
+import fstr.mock.flash_commerce.payment.event.PaymentSucceededEvent;
+import fstr.mock.flash_commerce.payment.event.PaymentFailedEvent;
+import fstr.mock.flash_commerce.payment.port.PaymentEventPort;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -59,7 +62,9 @@ public class PaymentService {
 
     private final TransactionTemplate transactionTemplate;
 
-    public PaymentService(PaymentRepository paymentRepository, OrderPaymentPort orderPaymentPort, PaymentGateway paymentGateway, PlatformTransactionManager transactionManager) {
+    private final PaymentEventPort paymentEventPort;
+
+    public PaymentService(PaymentRepository paymentRepository, OrderPaymentPort orderPaymentPort, PaymentGateway paymentGateway, PlatformTransactionManager transactionManager, PaymentEventPort paymentEventPort) {
 
         this.paymentRepository = paymentRepository;
 
@@ -68,6 +73,8 @@ public class PaymentService {
         this.paymentGateway = paymentGateway;
 
         this.transactionTemplate = new TransactionTemplate(transactionManager);
+
+        this.paymentEventPort = paymentEventPort;
 
         this.transactionTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRED);
     }
@@ -288,13 +295,7 @@ public class PaymentService {
         }
     }
 
-    private PaymentResponse recordResult(
-
-            UUID paymentId,
-
-            PaymentGatewayResult result
-
-    ) {
+    private PaymentResponse recordResult(UUID paymentId, PaymentGatewayResult result) {
 
         Payment payment = loadPayment(paymentId);
 
@@ -342,24 +343,59 @@ public class PaymentService {
             }
         }
 
-        // Persist the outcome and check optimistic
-        // locking before changing order reservations.
+
+        // Persist the confirmed gateway outcome.
+        //
+        // saveAndFlush in the persistence adapter helps detect
+        // optimistic locking conflicts before downstream updates.
+        //
+        // IMPORTANT:
+        // This does not commit the transaction. Payment, order,
+        // inventory and outbox changes still belong to TX2.
         Payment saved = paymentRepository.save(payment);
 
-        // Complete the related order in the same
-        // local database transaction.
         switch (saved.getStatus()) {
 
-            case SUCCEEDED -> orderPaymentPort.completePayment(saved.getOrderId());
+            case SUCCEEDED -> {
 
-            case FAILED -> orderPaymentPort.failPayment(saved.getOrderId());
+                // Confirm the order and its reservations.
+                //
+                // The current modular monolith keeps these changes
+                // inside the same PostgreSQL transaction.
+                orderPaymentPort.completePayment(saved.getOrderId());
 
-            case UNKNOWN -> {
-                // Keep the reservation.
-                // Wait for reconciliation.
+                // Record the integration event only after all
+                // synchronous business operations succeed.
+                //
+                // If event insertion fails, the entire TX2
+                // transaction must roll back.
+                recordPaymentSucceededEvent(saved);
             }
 
-            default -> throw new PaymentException(PAYMENT_CONFLICT, "Unexpected payment outcome");
+            case FAILED -> {
+
+                // Release inventory and flash sale reservations
+                // only for a definitive payment failure.
+                orderPaymentPort.failPayment(saved.getOrderId());
+
+                // The payment failure and compensation result
+                // must commit atomically with the outgoing event.
+                recordPaymentFailedEvent(saved);
+            }
+
+            case UNKNOWN -> {
+
+                // Do not emit a definitive payment outcome.
+                //
+                // The payment gateway may have charged the customer
+                // even when the application did not receive a response.
+                //
+                // Keep the existing reservation and wait for
+                // reconciliation.
+            }
+
+            default ->
+                    throw new PaymentException(PaymentException.Code.PAYMENT_CONFLICT, "Unexpected payment result state: " + saved.getStatus());
         }
 
         return PaymentResponse.from(saved);
@@ -507,4 +543,34 @@ public class PaymentService {
 
     ) {
     }
+
+
+    /**
+     * Record an integration event representing a confirmed
+     * successful payment transition.
+     * <p>
+     * This method must execute inside the existing TX2
+     * transaction. It must not start a separate transaction.
+     */
+    private void recordPaymentSucceededEvent(Payment payment) {
+
+        var event = new PaymentSucceededEvent(payment.getId(), payment.getOrderId(), payment.getAmount(), payment.getCurrency(), payment.getGatewayTransactionId());
+
+        // Use the actual payment transition timestamp.
+        // The outbox enqueue time is stored separately.
+        paymentEventPort.recordSucceeded(event, payment.getUpdatedAt());
+    }
+
+    /**
+     * Record a definitive payment failure.
+     * <p>
+     * UNKNOWN outcomes must never reach this method.
+     */
+    private void recordPaymentFailedEvent(Payment payment) {
+
+        var event = new PaymentFailedEvent(payment.getId(), payment.getOrderId(), payment.getAmount(), payment.getCurrency(), payment.getFailureReason());
+
+        paymentEventPort.recordFailed(event, payment.getUpdatedAt());
+    }
+
 }
