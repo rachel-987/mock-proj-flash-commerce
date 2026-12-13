@@ -19,6 +19,7 @@ import fstr.mock.flash_commerce.shared.pagination.PageResult;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -146,6 +147,47 @@ public class FlashSaleService {
         Instant now = clock.instant();
 
         flashSale.end(now);
+
+        return save(flashSale, now);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public FlashSaleResponse getByIdForUpdate(UUID id) {
+
+        FlashSale flashSale = findFlashSaleForUpdate(id);
+
+        return FlashSaleResponse.from(
+                flashSale,
+                clock.instant()
+        );
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public FlashSaleResponse reserve(
+            UUID id,
+            long quantity
+    ) {
+        FlashSale flashSale = findFlashSaleForUpdate(id);
+
+        getActiveProduct(flashSale.getProductId());
+
+        Instant now = clock.instant();
+
+        flashSale.reserve(quantity, now);
+
+        return save(flashSale, now);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public FlashSaleResponse release(
+            UUID id,
+            long quantity
+    ) {
+        FlashSale flashSale = findFlashSaleForUpdate(id);
+
+        Instant now = clock.instant();
+
+        flashSale.release(quantity, now);
 
         return save(flashSale, now);
     }

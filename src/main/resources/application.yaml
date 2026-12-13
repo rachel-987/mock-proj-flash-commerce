@@ -8,6 +8,18 @@ spring:
     password: 'app123'
     driver-class-name: org.postgresql.Driver
 
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      database: 0
+      connect-timeout: 2s
+      timeout: 1s
+      client-type: lettuce
+
+      repositories:
+        enabled: false
+
   jpa:
     open-in-view: false
     show-sql: true
@@ -30,3 +42,26 @@ springdoc:
 logging:
   level:
     com.zaxxer.hikari: DEBUG
+
+#app:
+#  scheduling:
+#    enabled: true
+#
+#  order:
+#    payment-timeout: 15m
+#
+#    expiration:
+#      batch-size: 100
+#      fixed-delay-ms: 30000
+
+# config to Test
+app:
+  scheduling:
+    enabled: true
+
+  order:
+    payment-timeout: 1m
+
+    expiration:
+      batch-size: 100
+      fixed-delay-ms: 5000
