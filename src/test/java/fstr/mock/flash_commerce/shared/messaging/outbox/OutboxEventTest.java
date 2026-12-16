@@ -1,7 +1,7 @@
 package fstr.mock.flash_commerce.shared.messaging.outbox;
 
-import fstr.mock.flash_commerce.shared.messaging.outbox.model.OutboxEvent;
-import fstr.mock.flash_commerce.shared.messaging.outbox.model.OutboxStatus;
+import fstr.mock.flash_commerce.shared.messaging.outbox.domain.model.OutboxEvent;
+import fstr.mock.flash_commerce.shared.messaging.outbox.domain.model.OutboxStatus;
 
 import org.junit.jupiter.api.Test;
 

@@ -31,3 +31,7 @@ build/
 
 ### VS Code ###
 .vscode/
+
+# Generated test evidence
+/docs/evidence/
+/acceptance/results/

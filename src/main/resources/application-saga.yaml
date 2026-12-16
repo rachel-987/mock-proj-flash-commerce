@@ -1,0 +1,27 @@
+# Opt-in local profile. Existing tests and synchronous workflows remain unchanged.
+app:
+  saga:
+    enabled: true
+    group-id: flashcommerce.order-saga.v1
+    listener-auto-startup: true
+  payment:
+    processing:
+      enabled: true
+  messaging:
+    kafka:
+      enabled: true
+      # Keep the demo isolated from old synchronous-mode outbox records.
+      topics:
+        payment-events: flashcommerce.payment.saga.events.v1
+      lab:
+        enabled: false
+    outbox:
+      enabled: true
+  scheduling:
+    enabled: true
+spring:
+  kafka:
+    consumer:
+      enable-auto-commit: false
+    listener:
+      ack-mode: manual_immediate

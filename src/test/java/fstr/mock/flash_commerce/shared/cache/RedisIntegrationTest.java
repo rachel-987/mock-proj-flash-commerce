@@ -1,7 +1,7 @@
 package fstr.mock.flash_commerce.shared.cache;
 
-import fstr.mock.flash_commerce.catalog.dto.ProductResponse;
-import fstr.mock.flash_commerce.catalog.model.Product;
+import fstr.mock.flash_commerce.catalog.application.dto.ProductResponse;
+import fstr.mock.flash_commerce.catalog.domain.model.Product;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;

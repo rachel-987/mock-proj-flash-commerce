@@ -1,12 +1,12 @@
 package fstr.mock.flash_commerce.inventory.integration;
 
-import fstr.mock.flash_commerce.catalog.dto.CreateProductRequest;
-import fstr.mock.flash_commerce.catalog.dto.ProductResponse;
-import fstr.mock.flash_commerce.catalog.service.ProductService;
+import fstr.mock.flash_commerce.catalog.application.dto.CreateProductRequest;
+import fstr.mock.flash_commerce.catalog.application.dto.ProductResponse;
+import fstr.mock.flash_commerce.catalog.application.service.ProductService;
 
-import fstr.mock.flash_commerce.inventory.dto.CreateInventoryRequest;
-import fstr.mock.flash_commerce.inventory.dto.InventoryResponse;
-import fstr.mock.flash_commerce.inventory.service.InventoryService;
+import fstr.mock.flash_commerce.inventory.application.dto.CreateInventoryRequest;
+import fstr.mock.flash_commerce.inventory.application.dto.InventoryResponse;
+import fstr.mock.flash_commerce.inventory.application.service.InventoryService;
 
 import fstr.mock.flash_commerce.shared.exception.BusinessException;
 import fstr.mock.flash_commerce.shared.exception.ErrorCode;

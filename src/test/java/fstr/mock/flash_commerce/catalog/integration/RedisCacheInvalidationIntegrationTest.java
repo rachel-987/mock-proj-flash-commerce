@@ -1,17 +1,17 @@
 package fstr.mock.flash_commerce.catalog.integration;
 
-import fstr.mock.flash_commerce.catalog.cache.CaffeineProductCacheAdapter;
-import fstr.mock.flash_commerce.catalog.cache.ProductCache;
-import fstr.mock.flash_commerce.catalog.cache.RedisProductCacheAdapter;
-import fstr.mock.flash_commerce.catalog.cache.RedisCacheInvalidationPublisher;
-import fstr.mock.flash_commerce.catalog.cache.RedisCacheInvalidationSubscriber;
+import fstr.mock.flash_commerce.catalog.infrastructure.cache.CaffeineProductCacheAdapter;
+import fstr.mock.flash_commerce.catalog.application.port.out.ProductCache;
+import fstr.mock.flash_commerce.catalog.infrastructure.cache.RedisProductCacheAdapter;
+import fstr.mock.flash_commerce.catalog.infrastructure.cache.RedisCacheInvalidationPublisher;
+import fstr.mock.flash_commerce.catalog.infrastructure.cache.RedisCacheInvalidationSubscriber;
 
-import fstr.mock.flash_commerce.catalog.dto.CreateProductRequest;
-import fstr.mock.flash_commerce.catalog.dto.ProductResponse;
-import fstr.mock.flash_commerce.catalog.dto.UpdateProductRequest;
+import fstr.mock.flash_commerce.catalog.application.dto.CreateProductRequest;
+import fstr.mock.flash_commerce.catalog.application.dto.ProductResponse;
+import fstr.mock.flash_commerce.catalog.application.dto.UpdateProductRequest;
 
-import fstr.mock.flash_commerce.catalog.service.ProductService;
-import fstr.mock.flash_commerce.catalog.service.ProductQueryService;
+import fstr.mock.flash_commerce.catalog.application.service.ProductService;
+import fstr.mock.flash_commerce.catalog.application.service.ProductQueryService;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -72,7 +72,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
         "logging.level.org.hibernate.SQL=OFF",
 
-        "logging.level.fstr.mock.flash_commerce.catalog.cache=INFO"})
+        "logging.level.fstr.mock.flash_commerce.catalog.infrastructure.cache=INFO"})
 class RedisCacheInvalidationIntegrationTest {
 
     private static final String CHANNEL = "fc:lab:product:invalidation:v1";

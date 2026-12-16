@@ -1,16 +1,16 @@
 package fstr.mock.flash_commerce.catalog.integration;
 
-import fstr.mock.flash_commerce.catalog.cache.CaffeineProductCacheAdapter;
-import fstr.mock.flash_commerce.catalog.cache.MultiLevelProductCacheAdapter;
-import fstr.mock.flash_commerce.catalog.cache.ProductCache;
-import fstr.mock.flash_commerce.catalog.cache.RedisProductCacheAdapter;
+import fstr.mock.flash_commerce.catalog.infrastructure.cache.CaffeineProductCacheAdapter;
+import fstr.mock.flash_commerce.catalog.infrastructure.cache.MultiLevelProductCacheAdapter;
+import fstr.mock.flash_commerce.catalog.application.port.out.ProductCache;
+import fstr.mock.flash_commerce.catalog.infrastructure.cache.RedisProductCacheAdapter;
 
-import fstr.mock.flash_commerce.catalog.dto.CreateProductRequest;
-import fstr.mock.flash_commerce.catalog.dto.UpdateProductRequest;
-import fstr.mock.flash_commerce.catalog.dto.ProductResponse;
+import fstr.mock.flash_commerce.catalog.application.dto.CreateProductRequest;
+import fstr.mock.flash_commerce.catalog.application.dto.UpdateProductRequest;
+import fstr.mock.flash_commerce.catalog.application.dto.ProductResponse;
 
-import fstr.mock.flash_commerce.catalog.service.ProductService;
-import fstr.mock.flash_commerce.catalog.service.ProductQueryService;
+import fstr.mock.flash_commerce.catalog.application.service.ProductService;
+import fstr.mock.flash_commerce.catalog.application.service.ProductQueryService;
 
 import fstr.mock.flash_commerce.shared.exception.BusinessException;
 import fstr.mock.flash_commerce.shared.exception.ErrorCode;
@@ -61,7 +61,7 @@ import static org.mockito.Mockito.*;
 
         "spring.jpa.show-sql=false", "spring.jpa.properties.hibernate.generate_statistics=true",
 
-        "logging.level.org.hibernate.SQL=OFF", "logging.level.org.hibernate.stat=OFF", "logging.level.fstr.mock.flash_commerce.catalog.cache=INFO",
+        "logging.level.org.hibernate.SQL=OFF", "logging.level.org.hibernate.stat=OFF", "logging.level.fstr.mock.flash_commerce.catalog.infrastructure.cache=INFO",
         "app.cache.product.invalidation.enabled=false",})
 class MultiLevelProductCacheIntegrationTest {
 
@@ -203,7 +203,7 @@ class MultiLevelProductCacheIntegrationTest {
      * TC02 - Both cache levels miss.
      * <p>
      * Expected:
-     * - Two Redis lookups due to double-check.
+     * - Three Redis lookups: initial, local single-flight, and after acquiring the distributed lock.
      * - One SQL query.
      * - Populate L1 and L2.
      */
@@ -227,7 +227,7 @@ class MultiLevelProductCacheIntegrationTest {
 
         assertEquals(1L, sqlCount());
 
-        verify(redisCache, times(2)).get(id);
+        verify(redisCache, times(3)).get(id);
 
         verify(redisCache, times(1)).put(expected);
 
@@ -377,7 +377,7 @@ class MultiLevelProductCacheIntegrationTest {
 
         assertEquals(1L, sqlCount());
 
-        verify(redisCache, times(2)).get(missingId);
+        verify(redisCache, times(3)).get(missingId);
 
         verify(redisCache, times(1)).putNotFound(missingId);
 

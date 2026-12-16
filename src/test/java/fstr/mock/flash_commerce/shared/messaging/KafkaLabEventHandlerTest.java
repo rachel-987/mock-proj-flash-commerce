@@ -1,6 +1,6 @@
 package fstr.mock.flash_commerce.shared.messaging;
 
-import fstr.mock.flash_commerce.shared.messaging.event.EventEnvelope;
+import fstr.mock.flash_commerce.shared.messaging.application.event.EventEnvelope;
 import fstr.mock.flash_commerce.shared.messaging.exception.InvalidEventException;
 import fstr.mock.flash_commerce.shared.messaging.lab.KafkaLabEventHandler;
 

@@ -1,8 +1,8 @@
 package fstr.mock.flash_commerce.payment.infrastructure.gateway;
 
-import fstr.mock.flash_commerce.payment.gateway.PaymentGateway;
-import fstr.mock.flash_commerce.payment.gateway.PaymentGatewayRequest;
-import fstr.mock.flash_commerce.payment.gateway.PaymentGatewayResult;
+import fstr.mock.flash_commerce.payment.application.port.out.PaymentGateway;
+import fstr.mock.flash_commerce.payment.application.port.out.PaymentGatewayRequest;
+import fstr.mock.flash_commerce.payment.application.port.out.PaymentGatewayResult;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

@@ -1,6 +1,6 @@
 package fstr.mock.flash_commerce.shared.messaging;
 
-import fstr.mock.flash_commerce.shared.messaging.config.KafkaErrorHandlingConfiguration;
+import fstr.mock.flash_commerce.shared.messaging.infrastructure.config.KafkaErrorHandlingConfiguration;
 import fstr.mock.flash_commerce.shared.messaging.exception.InvalidEventException;
 
 import org.apache.kafka.clients.admin.Admin;

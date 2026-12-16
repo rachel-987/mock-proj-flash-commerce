@@ -1,10 +1,10 @@
 package fstr.mock.flash_commerce.payment.infrastructure.order;
 
-import fstr.mock.flash_commerce.order.dto.OrderResponse;
-import fstr.mock.flash_commerce.order.service.OrderService;
+import fstr.mock.flash_commerce.order.application.dto.OrderResponse;
+import fstr.mock.flash_commerce.order.application.service.OrderService;
 
-import fstr.mock.flash_commerce.payment.port.OrderPaymentPort;
-import fstr.mock.flash_commerce.payment.port.OrderPaymentSnapshot;
+import fstr.mock.flash_commerce.payment.application.port.out.OrderPaymentPort;
+import fstr.mock.flash_commerce.payment.application.port.out.OrderPaymentSnapshot;
 
 import org.springframework.stereotype.Component;
 

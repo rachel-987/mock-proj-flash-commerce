@@ -151,7 +151,7 @@ app:
 
     logging:
       level:
-        fstr.mock.flash_commerce.catalog.cache: DEBUG
+        fstr.mock.flash_commerce.catalog.infrastructure.cache: DEBUG
 
   payment:
     processing:

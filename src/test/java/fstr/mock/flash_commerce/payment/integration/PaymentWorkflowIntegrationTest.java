@@ -3,32 +3,32 @@ package fstr.mock.flash_commerce.payment.integration;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
-import fstr.mock.flash_commerce.catalog.dto.CreateProductRequest;
-import fstr.mock.flash_commerce.catalog.service.ProductService;
+import fstr.mock.flash_commerce.catalog.application.dto.CreateProductRequest;
+import fstr.mock.flash_commerce.catalog.application.service.ProductService;
 
-import fstr.mock.flash_commerce.flashsale.dto.CreateFlashSaleRequest;
-import fstr.mock.flash_commerce.flashsale.service.FlashSaleService;
+import fstr.mock.flash_commerce.flashsale.application.dto.CreateFlashSaleRequest;
+import fstr.mock.flash_commerce.flashsale.application.service.FlashSaleService;
 
-import fstr.mock.flash_commerce.inventory.dto.CreateInventoryRequest;
-import fstr.mock.flash_commerce.inventory.service.InventoryService;
+import fstr.mock.flash_commerce.inventory.application.dto.CreateInventoryRequest;
+import fstr.mock.flash_commerce.inventory.application.service.InventoryService;
 
-import fstr.mock.flash_commerce.order.dto.CreateOrderRequest;
-import fstr.mock.flash_commerce.order.dto.OrderResponse;
-import fstr.mock.flash_commerce.order.model.Order;
-import fstr.mock.flash_commerce.order.service.OrderService;
+import fstr.mock.flash_commerce.order.application.dto.CreateOrderRequest;
+import fstr.mock.flash_commerce.order.application.dto.OrderResponse;
+import fstr.mock.flash_commerce.order.domain.model.Order;
+import fstr.mock.flash_commerce.order.application.service.OrderService;
 
-import fstr.mock.flash_commerce.payment.dto.PaymentResponse;
-import fstr.mock.flash_commerce.payment.model.Payment;
-import fstr.mock.flash_commerce.payment.model.PaymentStatus;
-import fstr.mock.flash_commerce.payment.repository.PaymentRepository;
-import fstr.mock.flash_commerce.payment.service.PaymentService;
+import fstr.mock.flash_commerce.payment.application.dto.PaymentResponse;
+import fstr.mock.flash_commerce.payment.domain.model.Payment;
+import fstr.mock.flash_commerce.payment.domain.model.PaymentStatus;
+import fstr.mock.flash_commerce.payment.application.port.out.PaymentRepository;
+import fstr.mock.flash_commerce.payment.application.service.PaymentService;
 
 import fstr.mock.flash_commerce.shared.MutableClock;
-import fstr.mock.flash_commerce.shared.messaging.event.EventEnvelope;
-import fstr.mock.flash_commerce.shared.messaging.outbox.model.OutboxEvent;
-import fstr.mock.flash_commerce.shared.messaging.outbox.model.OutboxStatus;
-import fstr.mock.flash_commerce.shared.messaging.outbox.repository.OutboxRepository;
-import fstr.mock.flash_commerce.shared.messaging.outbox.service.OutboxService;
+import fstr.mock.flash_commerce.shared.messaging.application.event.EventEnvelope;
+import fstr.mock.flash_commerce.shared.messaging.outbox.domain.model.OutboxEvent;
+import fstr.mock.flash_commerce.shared.messaging.outbox.domain.model.OutboxStatus;
+import fstr.mock.flash_commerce.shared.messaging.outbox.application.port.out.OutboxRepository;
+import fstr.mock.flash_commerce.shared.messaging.outbox.application.service.OutboxService;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 

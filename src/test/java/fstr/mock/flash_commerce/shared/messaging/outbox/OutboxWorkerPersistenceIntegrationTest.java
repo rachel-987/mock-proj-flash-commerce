@@ -1,10 +1,10 @@
 package fstr.mock.flash_commerce.shared.messaging.outbox;
 
-import fstr.mock.flash_commerce.shared.messaging.event.EventEnvelope;
-import fstr.mock.flash_commerce.shared.messaging.outbox.model.OutboxStatus;
-import fstr.mock.flash_commerce.shared.messaging.outbox.repository.OutboxRepository;
-import fstr.mock.flash_commerce.shared.messaging.outbox.repository.OutboxWorkerRepository;
-import fstr.mock.flash_commerce.shared.messaging.outbox.service.OutboxService;
+import fstr.mock.flash_commerce.shared.messaging.application.event.EventEnvelope;
+import fstr.mock.flash_commerce.shared.messaging.outbox.domain.model.OutboxStatus;
+import fstr.mock.flash_commerce.shared.messaging.outbox.application.port.out.OutboxRepository;
+import fstr.mock.flash_commerce.shared.messaging.outbox.application.port.out.OutboxWorkerRepository;
+import fstr.mock.flash_commerce.shared.messaging.outbox.application.service.OutboxService;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;

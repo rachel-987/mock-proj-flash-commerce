@@ -1,0 +1,27 @@
+@base = http://localhost:8080/api/v1
+@productId = REPLACE_WITH_PRODUCT_UUID
+@orderId = REPLACE_WITH_ORDER_UUID
+@paymentId = REPLACE_WITH_PAYMENT_UUID
+
+### Catalog list
+GET {{base}}/products
+
+### Product read
+GET {{base}}/products/{{productId}}
+
+### Inventory read
+GET {{base}}/inventories/products/{{productId}}
+
+### Order read
+GET {{base}}/orders/{{orderId}}
+
+### Payment read
+GET {{base}}/payments/{{paymentId}}
+
+### OpenAPI
+GET http://localhost:8080/v3/api-docs
+
+### Mock gateway health
+GET http://localhost:8089/health
+
+# Use scripts/smoke-test.ps1 for a complete stateful write workflow.

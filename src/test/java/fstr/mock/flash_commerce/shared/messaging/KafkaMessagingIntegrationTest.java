@@ -1,9 +1,9 @@
 package fstr.mock.flash_commerce.shared.messaging;
 
-import fstr.mock.flash_commerce.shared.messaging.event.EventEnvelope;
-import fstr.mock.flash_commerce.shared.messaging.event.PublishReceipt;
+import fstr.mock.flash_commerce.shared.messaging.application.event.EventEnvelope;
+import fstr.mock.flash_commerce.shared.messaging.application.event.PublishReceipt;
 
-import fstr.mock.flash_commerce.shared.messaging.infrastructure.KafkaEventPublisher;
+import fstr.mock.flash_commerce.shared.messaging.infrastructure.kafka.KafkaEventPublisher;
 
 import fstr.mock.flash_commerce.shared.messaging.lab.LabEventPayload;
 

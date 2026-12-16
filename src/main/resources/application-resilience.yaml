@@ -1,0 +1,12 @@
+# Opt-in profile so existing synchronous/Saga regression tests retain their
+# original behavior and do not share breaker state across test cases.
+app:
+  payment:
+    circuit-breaker:
+      enabled: true
+      wait-duration: 10s
+    rate-limiter:
+      limit-for-period: 100
+      refresh-period: 1s
+    retry:
+      wait-duration: 100ms

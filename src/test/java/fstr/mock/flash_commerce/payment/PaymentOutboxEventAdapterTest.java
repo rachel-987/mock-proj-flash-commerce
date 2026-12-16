@@ -1,11 +1,11 @@
 package fstr.mock.flash_commerce.payment;
 
-import fstr.mock.flash_commerce.payment.event.PaymentFailedEvent;
-import fstr.mock.flash_commerce.payment.event.PaymentSucceededEvent;
+import fstr.mock.flash_commerce.payment.application.event.PaymentFailedEvent;
+import fstr.mock.flash_commerce.payment.application.event.PaymentSucceededEvent;
 import fstr.mock.flash_commerce.payment.infrastructure.messaging.PaymentOutboxEventAdapter;
 
-import fstr.mock.flash_commerce.shared.messaging.event.EventEnvelope;
-import fstr.mock.flash_commerce.shared.messaging.outbox.service.OutboxService;
+import fstr.mock.flash_commerce.shared.messaging.application.event.EventEnvelope;
+import fstr.mock.flash_commerce.shared.messaging.outbox.application.service.OutboxService;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

@@ -1,11 +1,11 @@
 package fstr.mock.flash_commerce.payment.infrastructure.messaging;
 
-import fstr.mock.flash_commerce.payment.event.PaymentFailedEvent;
-import fstr.mock.flash_commerce.payment.event.PaymentSucceededEvent;
-import fstr.mock.flash_commerce.payment.port.PaymentEventPort;
+import fstr.mock.flash_commerce.payment.application.event.PaymentFailedEvent;
+import fstr.mock.flash_commerce.payment.application.event.PaymentSucceededEvent;
+import fstr.mock.flash_commerce.payment.application.port.out.PaymentEventPort;
 
-import fstr.mock.flash_commerce.shared.messaging.event.EventEnvelope;
-import fstr.mock.flash_commerce.shared.messaging.outbox.service.OutboxService;
+import fstr.mock.flash_commerce.shared.messaging.application.event.EventEnvelope;
+import fstr.mock.flash_commerce.shared.messaging.outbox.application.service.OutboxService;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;

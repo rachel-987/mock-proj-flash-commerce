@@ -1,4 +1,3 @@
-
 import argparse
 import json
 import threading
@@ -78,23 +77,54 @@ class PaymentGatewayHandler(BaseHTTPRequestHandler):
             )
 
     def read_json(self):
-
-        length = int(
-            self.headers.get("Content-Length", "0")
-        )
-
-        if length <= 0 or length > 65536:
-
-            raise ValueError(
-                "Invalid request body length"
-            )
-
-        raw = self.rfile.read(length)
-
-        return json.loads(
-            raw.decode("utf-8"),
-            parse_float=Decimal
-        )
+        # Java HTTP clients may stream JSON using chunked transfer encoding.
+        # Bound both framing metadata and decoded body size for this local mock.
+        limit = 65536
+        encoding = self.headers.get("Transfer-Encoding", "").strip().lower()
+        lengths = self.headers.get_all("Content-Length", [])
+        if encoding:
+            if encoding != "chunked" or lengths:
+                raise ValueError("Unsupported or ambiguous request framing")
+            chunks = bytearray()
+            while True:
+                line = self.rfile.readline(1025)
+                if len(line) > 1024 or not line.endswith(b"\r\n"):
+                    raise ValueError("Invalid chunk header")
+                size_text = line[:-2].split(b";", 1)[0]
+                if not size_text or any(c not in b"0123456789abcdefABCDEF" for c in size_text):
+                    raise ValueError("Invalid chunk size")
+                size = int(size_text, 16)
+                if size == 0:
+                    # Consume bounded trailers and the final empty line.
+                    trailer_bytes = 0
+                    while True:
+                        trailer = self.rfile.readline(1025)
+                        trailer_bytes += len(trailer)
+                        if (len(trailer) > 1024 or trailer_bytes > 8192
+                                or not trailer.endswith(b"\r\n")):
+                            raise ValueError("Invalid chunk trailers")
+                        if trailer == b"\r\n":
+                            break
+                    break
+                if size > limit - len(chunks):
+                    raise ValueError("Request body too large")
+                chunk = self.rfile.read(size)
+                if len(chunk) != size or self.rfile.read(2) != b"\r\n":
+                    raise ValueError("Incomplete chunk")
+                chunks.extend(chunk)
+            raw = bytes(chunks)
+        else:
+            if len(lengths) != 1 or not lengths[0].isascii() or not lengths[0].isdigit():
+                raise ValueError("Invalid Content-Length")
+            length = int(lengths[0])
+            if not 0 < length <= limit:
+                raise ValueError("Invalid request body length")
+            raw = self.rfile.read(length)
+            if len(raw) != length:
+                raise ValueError("Incomplete request body")
+        if not raw:
+            raise ValueError("Empty request body")
+        return json.loads(raw.decode("utf-8"), parse_float=Decimal)
 
     # ================================================
     # POST ROUTES
@@ -158,6 +188,10 @@ class PaymentGatewayHandler(BaseHTTPRequestHandler):
     # ================================================
 
     def handle_payment(self):
+        print("[GATEWAY] POST /payments framing: "
+              f"Content-Length={self.headers.get('Content-Length', 'absent')}, "
+              f"Transfer-Encoding={self.headers.get('Transfer-Encoding', 'absent')}",
+              flush=True)
 
         key = self.headers.get(
             "Idempotency-Key"
@@ -205,8 +239,9 @@ class PaymentGatewayHandler(BaseHTTPRequestHandler):
             KeyError,
             TypeError,
             InvalidOperation
-        ):
+        ) as exc:
 
+            print(f"[GATEWAY] Invalid payment request: {type(exc).__name__}", flush=True)
             self.send_json(
                 400,
                 {"error": "INVALID_PAYMENT_REQUEST"}

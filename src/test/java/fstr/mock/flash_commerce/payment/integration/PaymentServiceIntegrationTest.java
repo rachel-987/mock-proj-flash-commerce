@@ -1,17 +1,17 @@
 package fstr.mock.flash_commerce.payment.integration;
 
-import fstr.mock.flash_commerce.payment.dto.PaymentResponse;
+import fstr.mock.flash_commerce.payment.application.dto.PaymentResponse;
 import fstr.mock.flash_commerce.payment.exception.PaymentException;
-import fstr.mock.flash_commerce.payment.gateway.PaymentGateway;
-import fstr.mock.flash_commerce.payment.gateway.PaymentGatewayRequest;
-import fstr.mock.flash_commerce.payment.gateway.PaymentGatewayResult;
-import fstr.mock.flash_commerce.payment.model.Payment;
-import fstr.mock.flash_commerce.payment.model.PaymentStatus;
-import fstr.mock.flash_commerce.payment.persistence.PaymentJpaRepository;
-import fstr.mock.flash_commerce.payment.port.OrderPaymentPort;
-import fstr.mock.flash_commerce.payment.port.OrderPaymentSnapshot;
-import fstr.mock.flash_commerce.payment.repository.PaymentRepository;
-import fstr.mock.flash_commerce.payment.service.PaymentService;
+import fstr.mock.flash_commerce.payment.application.port.out.PaymentGateway;
+import fstr.mock.flash_commerce.payment.application.port.out.PaymentGatewayRequest;
+import fstr.mock.flash_commerce.payment.application.port.out.PaymentGatewayResult;
+import fstr.mock.flash_commerce.payment.domain.model.Payment;
+import fstr.mock.flash_commerce.payment.domain.model.PaymentStatus;
+import fstr.mock.flash_commerce.payment.infrastructure.persistence.PaymentJpaRepository;
+import fstr.mock.flash_commerce.payment.application.port.out.OrderPaymentPort;
+import fstr.mock.flash_commerce.payment.application.port.out.OrderPaymentSnapshot;
+import fstr.mock.flash_commerce.payment.application.port.out.PaymentRepository;
+import fstr.mock.flash_commerce.payment.application.service.PaymentService;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;

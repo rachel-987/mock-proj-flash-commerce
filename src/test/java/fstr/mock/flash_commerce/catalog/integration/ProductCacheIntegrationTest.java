@@ -1,18 +1,18 @@
 package fstr.mock.flash_commerce.catalog.integration;
 
-import fstr.mock.flash_commerce.catalog.cache.ProductCache;
-import fstr.mock.flash_commerce.catalog.dto.CreateProductRequest;
-import fstr.mock.flash_commerce.catalog.dto.UpdateProductRequest;
-import fstr.mock.flash_commerce.catalog.dto.ProductResponse;
-import fstr.mock.flash_commerce.catalog.event.ProductChangedEvent;
-import fstr.mock.flash_commerce.catalog.model.Product;
-import fstr.mock.flash_commerce.catalog.service.ProductService;
-import fstr.mock.flash_commerce.catalog.service.ProductQueryService;
+import fstr.mock.flash_commerce.catalog.application.port.out.ProductCache;
+import fstr.mock.flash_commerce.catalog.application.dto.CreateProductRequest;
+import fstr.mock.flash_commerce.catalog.application.dto.UpdateProductRequest;
+import fstr.mock.flash_commerce.catalog.application.dto.ProductResponse;
+import fstr.mock.flash_commerce.catalog.application.event.ProductChangedEvent;
+import fstr.mock.flash_commerce.catalog.domain.model.Product;
+import fstr.mock.flash_commerce.catalog.application.service.ProductService;
+import fstr.mock.flash_commerce.catalog.application.service.ProductQueryService;
 
 import fstr.mock.flash_commerce.shared.exception.BusinessException;
 import fstr.mock.flash_commerce.shared.exception.ErrorCode;
 
-import fstr.mock.flash_commerce.catalog.cache.RedisProductCacheAdapter;
+import fstr.mock.flash_commerce.catalog.infrastructure.cache.RedisProductCacheAdapter;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.test.context.bean.override.convention.TestBean;
@@ -56,7 +56,7 @@ import static org.junit.jupiter.api.Assertions.*;
         "spring.jpa.properties.hibernate.generate_statistics=true",
         "logging.level.org.hibernate.SQL=OFF",
         "logging.level.org.hibernate.stat=OFF",
-        "logging.level.fstr.mock.flash_commerce.catalog.cache=INFO",
+        "logging.level.fstr.mock.flash_commerce.catalog.infrastructure.cache=INFO",
         "app.cache.product.ttl-jitter=60s",
         "app.cache.product.negative-ttl=30s",
         "app.cache.product.local.enabled=false",

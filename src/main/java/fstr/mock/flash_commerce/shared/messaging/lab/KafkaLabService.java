@@ -1,8 +1,8 @@
 package fstr.mock.flash_commerce.shared.messaging.lab;
 
-import fstr.mock.flash_commerce.shared.messaging.event.EventEnvelope;
-import fstr.mock.flash_commerce.shared.messaging.event.PublishReceipt;
-import fstr.mock.flash_commerce.shared.messaging.port.EventPublisher;
+import fstr.mock.flash_commerce.shared.messaging.application.event.EventEnvelope;
+import fstr.mock.flash_commerce.shared.messaging.application.event.PublishReceipt;
+import fstr.mock.flash_commerce.shared.messaging.application.port.out.EventPublisher;
 
 import org.springframework.beans.factory.annotation.Value;
 

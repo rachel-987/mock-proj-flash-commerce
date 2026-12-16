@@ -1,22 +1,22 @@
 package fstr.mock.flash_commerce.order.integration;
 
-import fstr.mock.flash_commerce.catalog.dto.CreateProductRequest;
-import fstr.mock.flash_commerce.catalog.dto.ProductResponse;
-import fstr.mock.flash_commerce.catalog.service.ProductService;
+import fstr.mock.flash_commerce.catalog.application.dto.CreateProductRequest;
+import fstr.mock.flash_commerce.catalog.application.dto.ProductResponse;
+import fstr.mock.flash_commerce.catalog.application.service.ProductService;
 
-import fstr.mock.flash_commerce.inventory.dto.CreateInventoryRequest;
-import fstr.mock.flash_commerce.inventory.dto.InventoryResponse;
-import fstr.mock.flash_commerce.inventory.service.InventoryService;
+import fstr.mock.flash_commerce.inventory.application.dto.CreateInventoryRequest;
+import fstr.mock.flash_commerce.inventory.application.dto.InventoryResponse;
+import fstr.mock.flash_commerce.inventory.application.service.InventoryService;
 
-import fstr.mock.flash_commerce.flashsale.dto.CreateFlashSaleRequest;
-import fstr.mock.flash_commerce.flashsale.dto.FlashSaleResponse;
-import fstr.mock.flash_commerce.flashsale.service.FlashSaleService;
+import fstr.mock.flash_commerce.flashsale.application.dto.CreateFlashSaleRequest;
+import fstr.mock.flash_commerce.flashsale.application.dto.FlashSaleResponse;
+import fstr.mock.flash_commerce.flashsale.application.service.FlashSaleService;
 
-import fstr.mock.flash_commerce.order.dto.CreateOrderRequest;
-import fstr.mock.flash_commerce.order.dto.OrderResponse;
-import fstr.mock.flash_commerce.order.model.Order;
-import fstr.mock.flash_commerce.order.service.OrderService;
-import fstr.mock.flash_commerce.order.repository.OrderRepository;
+import fstr.mock.flash_commerce.order.application.dto.CreateOrderRequest;
+import fstr.mock.flash_commerce.order.application.dto.OrderResponse;
+import fstr.mock.flash_commerce.order.domain.model.Order;
+import fstr.mock.flash_commerce.order.application.service.OrderService;
+import fstr.mock.flash_commerce.order.application.port.out.OrderRepository;
 
 import fstr.mock.flash_commerce.shared.MutableClock;
 import fstr.mock.flash_commerce.shared.exception.BusinessException;
@@ -43,7 +43,7 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntFunction;
 
-import fstr.mock.flash_commerce.order.scheduler.OrderExpirationScheduler;
+import fstr.mock.flash_commerce.order.infrastructure.scheduling.OrderExpirationScheduler;
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
